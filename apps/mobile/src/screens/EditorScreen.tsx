@@ -76,6 +76,7 @@ export function EditorScreen({ readOnly = false }: { readOnly?: boolean }) {
         onTable={setTable}
         onContextMenu={noop}
         nativeContextMenu
+        focusOnTabSwitch={false}
         onChange={session.edited}
         onSelection={setSelection}
       />

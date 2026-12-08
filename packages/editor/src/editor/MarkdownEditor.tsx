@@ -96,6 +96,8 @@ interface Props {
   nativeContextMenu?: boolean;
   /** `threadKey(id, ordinal)` of the thread shown in detail in the Comments panel, or null/absent: that marker looks active. The app decides; the editor never clears it. */
   activeThreadKey?: string | null;
+  /** A tab switch (or closing the active tab) focuses the editor after restoring the tab's scroll. Default true (desktop); false (the phone app) restores the scroll only, so no soft keyboard opens and nothing jumps to the old caret. */
+  focusOnTabSwitch?: boolean;
 }
 
 /** Said when a text-changing operation reaches a read-only tab (the facet only guards user input, not dispatches). */
@@ -181,7 +183,8 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
     if (back) v.dispatch({ effects: back.scroll });
     else v.scrollDOM.scrollTop = 0;
     saved.current.delete(props.tabId);
-    v.focus();
+    if (latest.current.focusOnTabSwitch !== false) v.focus();
+    else if (v.hasFocus) v.contentDOM.blur();
   }, [props.tabId, props.text, props.raw]);
 
   // The active thread's marker. After the tab swap: a restored state carries the value it was parked with.
