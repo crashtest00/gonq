@@ -1,0 +1,193 @@
+@import '@fontsource/public-sans/400.css';
+@import '@fontsource/public-sans/500.css';
+@import '@fontsource/public-sans/600.css';
+@import '@fontsource/public-sans/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@gonq/editor/styles/tokens.css';
+@import '@gonq/editor/styles/editor.css';
+
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-body);
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+* { box-sizing: border-box; }
+::selection { background: var(--selection); color: var(--selection-foreground); }
+.theme-switching, .theme-switching * { transition: none !important; animation: none !important; }
+
+/* Every interactive element has at least a 44x44 CSS px hit area. */
+.m-tap {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; padding: 0 var(--space-3);
+  border: 0; border-radius: var(--radius-control); background: transparent; color: inherit;
+  font: inherit; cursor: pointer;
+}
+.m-tap:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.m-tap:disabled { opacity: .5; cursor: default; }
+.m-tap-primary { background: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-semibold); }
+
+.m-shell { display: flex; flex-direction: column; height: var(--m-vvh, 100%); }
+.m-topbar {
+  display: flex; align-items: center; gap: var(--space-2); flex: none;
+  min-height: calc(56px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(var(--space-2), env(safe-area-inset-right)) 0 max(var(--space-2), env(safe-area-inset-left));
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.m-topbar h1 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-topbar { position: relative; }
+.m-topbar-spacer { flex: 1; }
+/* Centred on the bar, not on the space the buttons leave; it is out of flow and never takes taps. */
+.m-topbar-logo { position: absolute; top: env(safe-area-inset-top); bottom: 0; left: 50%; transform: translateX(-50%); display: flex; align-items: center; pointer-events: none; }
+.m-topbar-logo img { height: 40px; width: 40px; object-fit: contain; }
+.m-banners { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3) 0; }
+.m-banner { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); font-size: var(--text-caption); }
+.m-banner > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.m-banner-error { border-color: var(--destructive); color: var(--destructive); }
+.m-content {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* A row wider than the screen scrolls sideways; the edge fades show there is more. */
+.m-hscroll {
+  display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: thin;
+  background:
+    linear-gradient(to right, var(--background) 30%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right center / 24px 100% no-repeat local,
+    linear-gradient(to right, var(--border), transparent) left center / 10px 100% no-repeat scroll,
+    linear-gradient(to left, var(--border), transparent) right center / 10px 100% no-repeat scroll;
+}
+.m-hscroll > * { flex: none; }
+
+.m-scrim { position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; background: var(--scrim); }
+.m-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 85%; overflow-y: auto;
+  padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  background: var(--surface); color: var(--foreground);
+  border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-dialog);
+}
+.m-sheet-head { display: flex; align-items: center; gap: var(--space-2); }
+.m-sheet-head h2 { flex: 1; margin: 0; font-size: 17px; font-weight: var(--weight-semibold); }
+
+.m-splash { flex: 1; display: flex; align-items: center; justify-content: center; }
+.m-splash img { width: min(200px, 60vw); height: auto; }
+.m-label { padding: var(--space-4) var(--space-4) var(--space-2); font-size: var(--text-caption); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
+.m-empty { padding: var(--space-7) var(--space-5) 0; text-align: center; color: var(--muted-foreground); line-height: 1.5; }
+
+/* The editor screen: the editor fills the space above the keyboard accessory bar. */
+.m-editor-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.m-editor-screen .gonq-editor { flex: 1; padding: 0 var(--space-4); }
+.m-addcomment { flex: none; height: 0; overflow: hidden; visibility: hidden; display: flex; justify-content: flex-end; padding: 0 var(--space-2); background-color: var(--background); border-top: 1px solid transparent; transition: height .18s ease, visibility 0s .18s; }
+.m-addcomment[data-visible='true'] { height: 44px; visibility: visible; border-top-color: var(--border); transition: height .18s ease, visibility 0s; }
+.m-addcomment-btn { gap: var(--space-1); padding: 0 var(--space-3); color: var(--primary); font-weight: var(--weight-semibold); }
+@media (prefers-reduced-motion: reduce) { .m-addcomment, .m-addcomment[data-visible='true'] { transition: none; } }
+.m-accessory {
+  display: flex; align-items: center; flex: none; background-color: var(--background); border-top: 1px solid var(--border);
+  flex-wrap: nowrap; gap: var(--space-1); padding: 0 var(--space-2);
+}
+.m-accessory .m-tap { padding: 0; }
+.m-accessory-scroll { flex: 1; min-width: 0; gap: var(--space-1); flex-wrap: nowrap; }
+.m-accessory .m-pinned { flex: none; gap: var(--space-1); padding: 0 var(--space-2); font-size: var(--text-caption); }
+.m-sep { flex: none; width: 1px; height: 24px; background: var(--border); }
+.m-accessory .contents { display: contents; }
+
+/* Comments button on state: primary fill on the top bar (--surface). Fill vs bar: 6.46:1 light (#146872 on #FFFFFF), 3.02:1 dark (#177A59 on #1D2229, kept: it is the shared --primary token the Raw switch uses, still over 3:1). Glyph vs fill: 6.46:1 light, 5.30:1 dark. */
+.m-comments-btn[data-active='true'] { background: var(--primary); color: var(--primary-foreground); border-radius: var(--radius-control); }
+
+/* Repo picker and repo tree (M-19). */
+.m-field { width: calc(100% - 2 * var(--space-4)); margin: 0 var(--space-4); box-sizing: border-box; justify-content: flex-start; border: 1px solid var(--border); background: var(--background); }
+.m-tree-row { width: 100%; justify-content: flex-start; gap: var(--space-2); text-align: left; border-radius: 0; white-space: nowrap; }
+.m-tree-row[aria-current='true'] { background: var(--surface); font-weight: var(--weight-semibold); }
+
+/* Comments sheet (M-26): docked (its bottom edge is the content's: .m-content pads the safe area and the activity pads the keyboard, so the sheet adds no band of its own); docked below the editor so the anchored text above it stays visible; capped so the editor keeps room with the keyboard up. */
+.m-sheet-docked { position: static; padding-bottom: var(--space-2); flex: none; max-height: calc(var(--m-vvh, 100dvh) * .45); box-shadow: none; border-top: 1px solid var(--border); }
+.m-block { display: flex; width: 100%; box-sizing: border-box; margin-top: var(--space-2); }
+.m-outline { border: 1px solid var(--border); }
+.m-badge { padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text-caption); font-weight: var(--weight-semibold); background: var(--border); color: var(--muted-foreground); }
+.m-badge[data-status='open'] { background: var(--accent); color: var(--on-accent); }
+.m-comments-empty { margin: var(--space-4) 0 0; color: var(--muted-foreground); }
+.m-thread-list { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.m-thread-row { width: 100%; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: var(--space-1); padding: var(--space-3) 0; border-radius: 0; border-top: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
+.m-thread-meta { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-caption); color: var(--muted-foreground); }
+.m-sheet blockquote { margin: 0; padding-left: var(--space-2); border-left: 2px solid var(--accent); font-style: italic; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.m-thread { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-2); }
+.m-messages { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.m-thread-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.m-draft-title { font-size: var(--text-ui-body); font-weight: var(--weight-semibold); }
+.m-message-head { font-size: var(--text-caption); font-weight: var(--weight-semibold); color: var(--muted-foreground); }
+.m-message-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.m-reply textarea { box-sizing: border-box; width: 100%; min-height: 44px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); color: var(--foreground); font: inherit; }
+
+/* Tab strip (M-28): the tabs scroll under .m-hscroll's edge fades, "+" stays pinned; every control is a 44px .m-tap. */
+.m-tabs { display: flex; align-items: center; flex: none; border-bottom: 1px solid var(--border); background: var(--background); }
+.m-tabs-scroll { flex: 1; min-width: 0; gap: var(--space-1); padding: 0 var(--space-1); }
+.m-tab { display: flex; align-items: center; max-width: 260px; border-radius: var(--radius-control); color: var(--muted-foreground); }
+.m-tab[data-active='true'] { background: var(--surface); border: 1px solid var(--border); color: var(--foreground); font-weight: var(--weight-semibold); }
+.m-tab-label { min-width: 44px; max-width: 200px; gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-3); }
+.m-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-dirty { flex: none; color: var(--accent-foreground); font-size: var(--text-caption); }
+
+/* Outline drawer and the choice sheets (M-28). */
+.m-drawer { position: fixed; top: 0; bottom: 0; left: 0; z-index: 21; width: min(310px, 85%); display: flex; flex-direction: column; overflow-y: auto; padding-top: env(safe-area-inset-top); background: var(--surface); color: var(--foreground); border-right: 1px solid var(--border); box-shadow: var(--shadow-dialog); }
+.m-drawer-head { display: flex; align-items: center; justify-content: space-between; padding-right: var(--space-1); }
+.m-drawer-head .m-label { padding-bottom: var(--space-2); }
+.m-drawer-empty { margin: 0; padding: 0 var(--space-5); color: var(--muted-foreground); }
+.m-outline-list { margin: 0; padding: 0; list-style: none; }
+.m-outline-row { width: 100%; justify-content: flex-start; border-radius: 0; text-align: left; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-outline-row[data-level='1'] { color: var(--foreground); font-weight: var(--weight-semibold); }
+.m-choice-title { margin: var(--space-2) 0; font-size: 17px; font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.m-choice-body { margin: 0 0 var(--space-2); color: var(--muted-foreground); }
+.m-destructive { border: 1px solid var(--destructive); color: var(--destructive); }
+
+/* Commit sheet and the read-only banner (M-22). */
+.m-commit-rows { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-3); font-size: var(--text-caption); }
+.m-commit-rows dt { color: var(--muted-foreground); }
+.m-commit-rows dd { margin: 0; overflow-wrap: anywhere; }
+.m-commit-warning { margin: 0 0 var(--space-2); font-size: var(--text-caption); color: var(--destructive); }
+.m-readonly { display: flex; align-items: center; gap: var(--space-2); flex: none; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--text-caption); }
+.m-readonly > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.m-readonly a { flex: none; color: var(--primary); text-decoration: underline; }
+
+/* Open PR (M-23): sections stacked on one scrolling screen, the buttons pinned below; every control is a 44px .m-tap. */
+.m-pr { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+.m-pr-body { flex: 1; padding: 0 var(--space-4) var(--space-4); }
+.m-pr-body p { margin: var(--space-2) 0; overflow-wrap: anywhere; }
+.m-pr-section h2 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-ui-body); font-weight: var(--weight-semibold); }
+.m-pr-label { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); color: var(--muted-foreground); font-size: var(--text-caption); }
+.m-pr-field { width: 100%; justify-content: flex-start; border: 1px solid var(--border); background: var(--background); color: var(--foreground); }
+.m-pr-area { width: 100%; min-height: 44px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); color: var(--foreground); font-family: var(--font-mono); font-size: var(--text-caption); }
+.m-pr-list, .m-pr-files { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.m-pr-list:empty { display: none; }
+.m-pr-row { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.m-pr-row:last-child, .m-pr-files li:last-child { border-bottom: 0; }
+.m-pr-option { flex: 1; min-width: 0; justify-content: flex-start; border-radius: 0; text-align: left; overflow-wrap: anywhere; }
+.m-pr-option[aria-selected='true'] { background: var(--surface); font-weight: var(--weight-semibold); box-shadow: inset 3px 0 0 var(--accent); }
+.m-pr-link { flex: none; color: var(--primary); text-decoration: underline; }
+.m-pr-files li { display: flex; flex-direction: column; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.m-pr-file { overflow-wrap: anywhere; }
+.m-pr-note { color: var(--muted-foreground); font-size: var(--text-caption); }
+.m-pr-warning { color: var(--destructive); }
+.m-pr-heading { margin-top: var(--space-3); }
+.m-pr-foot { position: sticky; bottom: 0; display: flex; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--background); border-top: 1px solid var(--border); }
+.m-pr-foot > .m-tap { flex: 1 1 0; min-width: 44px; }
+
+/* The ☰ menu drawer: unlike the plain Outline drawer it has a filled primary header band, a wider panel and slides in. */
+.m-menu-drawer {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 22; width: min(340px, 90%); display: flex; flex-direction: column;
+  background: var(--background); color: var(--foreground); border-right: 3px solid var(--primary); box-shadow: var(--shadow-dialog);
+  animation: m-menu-in var(--duration-base) var(--ease-standard);
+}
+.m-menu-drawer-head {
+  flex: none; display: flex; align-items: center; gap: var(--space-1); background: var(--primary); color: var(--primary-foreground);
+  padding: env(safe-area-inset-top) var(--space-1) 0 var(--space-1); min-height: calc(56px + env(safe-area-inset-top));
+}
+.m-menu-drawer-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-menu-drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+.m-menu-row { width: 100%; justify-content: space-between; border-radius: 0; text-align: left; border-bottom: 1px solid var(--border); }
+@keyframes m-menu-in { from { transform: translateX(-100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .m-menu-drawer { animation: none; } }
