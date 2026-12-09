@@ -71,7 +71,42 @@ jobs:
       - name: Test (Rust)
         run: cargo test --locked --workspace
 
+      # Windows only: Tauri signs the app exe, the NSIS installer and its
+      # uninstaller through Azure Artifact Signing (account vertair-signing,
+      # certificate profile windowsrelease). The overlay config holds the
+      # signCommand so PR builds (build-desktop.yml) stay unsigned and never
+      # see the credentials. Setup: docs/windows-code-signing.md.
+      - name: Install Windows signing tool
+        if: matrix.label == 'windows'
+        shell: pwsh
+        run: |
+          cargo install trusted-signing-cli --version 0.11.0 --locked
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found in the Windows SDK" }
+          "SIGNTOOL_PATH=$($signtool.FullName)" >> $env:GITHUB_ENV
+
+      - name: Build signed package (Windows)
+        if: matrix.label == 'windows'
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: npm run tauri build -- --config src-tauri/tauri.windows-signing.conf.json
+
+      - name: Verify Windows signatures
+        if: matrix.label == 'windows'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem target/release/bundle/nsis/*.exe) + @(Get-Item target/release/gonq*.exe)
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name) is not validly signed" }
+          }
+
       - name: Build unsigned package
+        if: matrix.label != 'windows'
         run: npm run tauri build
 
       - name: Upload artifact
