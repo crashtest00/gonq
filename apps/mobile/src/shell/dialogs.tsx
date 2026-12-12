@@ -116,7 +116,7 @@ function ConflictSheet({ name, deleted, where = 'on the server', onChoose }: { n
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   const title = deleted ? `${name} was deleted ${where} since you opened it.` : `${name} changed ${where} since you opened it.`;
-  const body = `${deleted ? 'Overwrite writes your version back as a new file.' : 'Overwrite replaces the server’s version with yours.'} Cancel keeps your changes unsaved.`;
+  const body = `${deleted ? 'Overwrite writes your version back as a new file.' : 'Overwrite replaces the other version with yours.'} Cancel keeps your changes unsaved.`;
   return (
     <ChoiceSheet titleId="conflict-title" title={title} body={body} onCancel={() => onChoose('cancel')}>
       <button type="button" ref={cancel} className="m-tap m-block m-outline" onClick={() => onChoose('cancel')}>

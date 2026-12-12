@@ -1,4 +1,4 @@
-/** useGithubController: commit conflict, change-branch warning with a dirty tab, read-only flip, Open PR defaults, deleted branch on refresh. */
+/** useGithubController: commit conflict (Cancel writes nothing, Overwrite commits on the current sha), change-branch warning with a dirty tab, read-only flip, Open PR defaults, deleted branch on refresh. */
 import { act, renderHook } from '@testing-library/react';
 import { useDocument } from '../document/useDocument';
 import { clearSessionBranches, addSessionBranch } from '../features/github/sessionBranches';
@@ -6,12 +6,14 @@ import { useGithubController, type GithubDialogs } from './github';
 
 const mocks = vi.hoisted(() => ({
   commitFile: vi.fn(),
+  readFile: vi.fn(),
   openPullForBranch: vi.fn(async (): Promise<unknown> => null),
   ensureSignedIn: vi.fn(async () => true),
 }));
 vi.mock('../platform/github', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../platform/github')>()),
   commitFile: mocks.commitFile,
+  readFile: mocks.readFile,
   openPullForBranch: mocks.openPullForBranch,
   ensureSignedIn: mocks.ensureSignedIn,
   setSignInHandler: () => () => {},
@@ -51,6 +53,7 @@ function openTab(result: Hook, branch = 'main', dirty = true) {
 
 beforeEach(() => {
   mocks.commitFile.mockReset();
+  mocks.readFile.mockReset();
   mocks.openPullForBranch.mockReset().mockResolvedValue(null);
   clearSessionBranches();
 });
@@ -68,6 +71,43 @@ describe('commit', () => {
     expect(done).toBe(false);
     expect(dialogs.showConflict).toHaveBeenCalledWith({ name: 'a.md', deleted: false });
     expect(result.current.session.peek(id)!.dirty).toBe(true);
+  });
+
+  test('Cancel on a conflict writes nothing more and does not re-read the file', async () => {
+    mocks.commitFile.mockResolvedValue({ status: 'conflict' });
+    const { result } = setup({ showConflict: vi.fn(async () => 'cancel') });
+    const id = openTab(result);
+    const tab = result.current.session.peek(id)!;
+    await act(async () => {
+      await result.current.github.commitGithub(id, tab.meta.github!, tab.text, true, tab.meta);
+    });
+    expect(mocks.commitFile).toHaveBeenCalledTimes(1);
+    expect(mocks.readFile).not.toHaveBeenCalled();
+    expect(result.current.session.peek(id)!.dirty).toBe(true);
+  });
+
+  test('Overwrite on a conflict commits the tab text on the current sha and leaves the tab clean', async () => {
+    mocks.commitFile.mockResolvedValueOnce({ status: 'conflict' }).mockResolvedValueOnce({ status: 'committed', sha: 'sha3', commitSha: 'c3' });
+    mocks.readFile.mockResolvedValue({ text: 'theirs', sha: 'theirs-sha', commitSha: 'c2' });
+    const { result, dialogs } = setup({ showConflict: vi.fn(async () => 'overwrite') });
+    const id = openTab(result);
+    const tab = result.current.session.peek(id)!;
+    let done: boolean | undefined;
+    await act(async () => {
+      done = await result.current.github.commitGithub(id, tab.meta.github!, tab.text, true, tab.meta);
+    });
+    expect(done).toBe(true);
+    expect(mocks.commitFile).toHaveBeenCalledTimes(2);
+    expect(mocks.commitFile.mock.calls[1][0]).toMatchObject({ text: 'two', sha: 'theirs-sha' });
+    const after = result.current.session.peek(id)!;
+    expect(after.dirty).toBe(false);
+    expect(after.meta.github).toMatchObject({ sha: 'sha3', commitSha: 'c3' });
+    // An immediate second commit has nothing to commit and does not warn.
+    await act(async () => {
+      await result.current.github.commitGithub(id, after.meta.github!, after.text, false, after.meta);
+    });
+    expect(dialogs.showConflict).toHaveBeenCalledTimes(1);
+    expect(mocks.commitFile).toHaveBeenCalledTimes(2);
   });
 
   test('a commit marks the tab saved with the new shas and remembers the branch', async () => {

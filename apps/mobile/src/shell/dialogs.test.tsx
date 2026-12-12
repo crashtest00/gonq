@@ -12,6 +12,8 @@ function Harness({ answers }: { answers: Answers }) {
     <>
       <button onClick={() => void d.confirmUnsaved('notes.md').then((c) => answers.unsaved.push(c))}>ask unsaved</button>
       <button onClick={() => void d.confirmConflict({ name: 'notes.md', deleted: false }).then((c) => answers.conflict.push(c))}>ask conflict</button>
+      <button onClick={() => void d.confirmConflict({ name: 'notes.md', deleted: false, where: 'on disk' }).then((c) => answers.conflict.push(c))}>ask disk</button>
+      <button onClick={() => void d.confirmConflict({ name: 'notes.md', deleted: true, where: 'on disk' }).then((c) => answers.conflict.push(c))}>ask disk deleted</button>
       <button onClick={() => void d.confirmConflict({ name: 'notes.md', deleted: true }).then((c) => answers.conflict.push(c))}>ask deleted</button>
     </>
   );
@@ -64,7 +66,7 @@ it('the conflict sheet says the server’s copy changed; Cancel is focused, Over
   const { user, answers } = setup();
   await user.click(screen.getByText('ask conflict'));
   const dialog = await screen.findByRole('dialog', { name: 'notes.md changed on the server since you opened it.' });
-  expect(within(dialog).getByText('Overwrite replaces the server’s version with yours. Cancel keeps your changes unsaved.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Overwrite replaces the other version with yours. Cancel keeps your changes unsaved.')).toBeInTheDocument();
   expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Overwrite']);
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   expect(within(dialog).getByRole('button', { name: 'Overwrite' })).toHaveClass('m-destructive');
@@ -79,6 +81,22 @@ it('the conflict sheet has the deleted wording and Cancel keeps the changes unsa
   expect(within(dialog).getByText('Overwrite writes your version back as a new file. Cancel keeps your changes unsaved.')).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(answers.conflict).toEqual(['cancel']);
+});
+
+it('a local:// or content:// file changed on disk says so and never mentions the server', async () => {
+  const { user } = setup();
+  await user.click(screen.getByText('ask disk'));
+  const dialog = await screen.findByRole('dialog', { name: 'notes.md changed on disk since you opened it.' });
+  expect(dialog).toHaveTextContent('Overwrite replaces the other version with yours. Cancel keeps your changes unsaved.');
+  expect(dialog).not.toHaveTextContent(/server/i);
+});
+
+it('a local:// or content:// file deleted on disk says so and never mentions the server', async () => {
+  const { user } = setup();
+  await user.click(screen.getByText('ask disk deleted'));
+  const dialog = await screen.findByRole('dialog', { name: 'notes.md was deleted on disk since you opened it.' });
+  expect(dialog).toHaveTextContent('Overwrite writes your version back as a new file. Cancel keeps your changes unsaved.');
+  expect(dialog).not.toHaveTextContent(/server/i);
 });
 
 it('a second question waits for the first', async () => {
