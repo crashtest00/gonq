@@ -69,6 +69,51 @@ describe('closing a dirty tab', () => {
 });
 
 describe('a save conflict', () => {
+  test('a save hands the file as last read to the platform, and a second save compares with what was written', async () => {
+    const saveDocument = vi.fn(async () => saved('/x/a.md'));
+    const assertUnchanged = vi.fn(async () => {});
+    const { result } = setup({ saveDocument, assertUnchanged });
+    dirtyTab(result);
+    await act(() => result.current.save());
+    expect(assertUnchanged).toHaveBeenLastCalledWith('/x/a.md', 'a.md', 'one');
+    act(() => result.current.session.edited(result.current.session.activeId!, { text: 'three', canUndo: true, canRedo: false }));
+    await act(() => result.current.save());
+    expect(assertUnchanged).toHaveBeenLastCalledWith('/x/a.md', 'a.md', 'two');
+  });
+
+  test('a changed file found by the check asks before anything is written; overwrite then writes without checking again', async () => {
+    const saveDocument = vi.fn(async () => saved('/x/a.md'));
+    const assertUnchanged = vi.fn().mockRejectedValueOnce(conflict());
+    const { result, calls } = setup({ saveDocument, assertUnchanged }, { conflict: 'overwrite' });
+    dirtyTab(result);
+    await act(() => result.current.save());
+    expect(calls.conflict).toEqual([{ name: 'a.md', deleted: false, where: 'on disk' }]);
+    expect(saveDocument).toHaveBeenCalledTimes(1);
+    expect(saveDocument.mock.calls[0][2]).toEqual({ force: true });
+    expect(result.current.session.tabs[0].dirty).toBe(false);
+  });
+
+  test('a file that cannot be read writes nothing and reports the error', async () => {
+    const saveDocument = vi.fn();
+    const assertUnchanged = vi.fn().mockRejectedValueOnce(new Error('a.md could not be checked before saving'));
+    const { result, calls } = setup({ saveDocument, assertUnchanged });
+    dirtyTab(result);
+    await act(() => result.current.save());
+    expect(saveDocument).not.toHaveBeenCalled();
+    expect(calls.errors).toContain('a.md could not be checked before saving');
+    expect(result.current.session.tabs[0].dirty).toBe(true);
+  });
+
+  test('a deleted file asks with deleted set, and cancel from the close prompt keeps the tab open', async () => {
+    const saveDocument = vi.fn().mockRejectedValueOnce(new RemoteConflictError('a.md', true));
+    const { result, calls } = setup({ saveDocument }, { unsaved: 'save', conflict: 'cancel' });
+    const id = dirtyTab(result);
+    await act(() => result.current.closeTabById(id));
+    expect(calls.conflict).toEqual([{ name: 'a.md', deleted: true, where: 'on disk' }]);
+    expect(result.current.session.tabs).toHaveLength(1);
+    expect(result.current.session.tabs[0].dirty).toBe(true);
+  });
+
   const conflict = () => new RemoteConflictError('a.md', false);
 
   test('overwrite saves again with force', async () => {
@@ -76,7 +121,7 @@ describe('a save conflict', () => {
     const { result, calls } = setup({ saveDocument }, { conflict: 'overwrite' });
     dirtyTab(result);
     await act(() => result.current.save());
-    expect(calls.conflict).toEqual([{ name: 'a.md', deleted: false }]);
+    expect(calls.conflict).toEqual([{ name: 'a.md', deleted: false, where: 'on disk' }]);
     expect(saveDocument.mock.calls[1][2]).toEqual({ force: true });
     expect(result.current.session.tabs[0].dirty).toBe(false);
   });

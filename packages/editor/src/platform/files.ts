@@ -3,12 +3,14 @@
 // (desktop or web); ssh:// paths are routed to remote.ts, github:// paths to github.ts (openGithub; saving one
 // is not available yet), local:// paths (a folder picked on Android) to local.ts. A content:// path (a file the
 // Android system picker returned) is read in place; the folder grant for its images is best-effort and never needed.
+// assertUnchanged (plain paths and content://) re-reads the file before a save and rejects with RemoteConflictError when
+// it differs from the text Gonq last read or saved (line endings ignored) or is gone; the controller turns that into Cancel/Overwrite.
 import { commands } from './bindings';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { isTauri } from './tauri';
 import { isGithubPath, readFile as readGithubFile, parseGithubPath, githubPath, type GithubDocument } from './github';
-import { isSshPath, remoteFileName, remoteRead, remoteWrite, type RemoteStat } from './remote';
+import { RemoteConflictError, isSshPath, remoteFileName, remoteRead, remoteWrite, type RemoteStat } from './remote';
 import {
   LocalFileError,
   LOCAL_UNAVAILABLE,
@@ -21,6 +23,7 @@ import {
   type LocalStat,
 } from './local';
 import { removeRecent } from './recents';
+import { normalizeEol } from '../document/eol';
 
 export { isSshPath, isTauri };
 
@@ -80,10 +83,16 @@ export interface FileAccess {
    * Resolves null when the user cancels. Rejects when the file cannot be written.
    */
   saveDocument(
-    doc: { name: string; path: string | null; text: string; remote?: RemoteStat; local?: LocalStat },
+    doc: { name: string; path: string | null; text: string; remote?: RemoteStat; local?: LocalStat},
     taken?: PathTaken,
     options?: SaveOptions,
   ): Promise<SavedDocument | null>;
+  /**
+   * Before a plain file (desktop path or content://) is overwritten: reads it again and rejects with RemoteConflictError
+   * (the one conflict type of every source) when it differs from `original`, the text as last read or saved, or is gone.
+   * Does nothing for ssh://, local:// and github:// (they compare versions inside their own write) and in the browser.
+   */
+  assertUnchanged?(path: string, name: string, original: string): Promise<void>;
   /** Always asks where to put the file. Resolves null when the user cancels. */
   saveDocumentAs(doc: { name: string; text: string }, taken?: PathTaken): Promise<SavedDocument | null>;
   /** Reads a known file (desktop only; absent in the browser). Rejects when it cannot be opened. */
@@ -159,6 +168,27 @@ async function tauriWrite(path: string, text: string): Promise<SavedDocument> {
   return { name: basename(path), path };
 }
 
+const GONE = /not found|no such file|cannot find|os error [23]\b|does not exist|FileNotFound|ENOENT/i;
+
+/**
+ * Plain files (desktop path, content://) have no stat to send back, so the file is read again just before the write and
+ * compared with `original`, the text Gonq last read or saved. Line endings are ignored (an editor or git rewriting CRLF
+ * to LF is not a conflict, and the save keeps the tab's own style); every other difference, a trailing newline too,
+ * is a change. A file that is gone is a deletion; one that cannot be read throws its own error and nothing is written.
+ */
+async function assertPlainUnchanged(path: string, name: string, original: string): Promise<void> {
+  if (isGithubPath(path) || isSshPath(path) || isLocalPath(path)) return;
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(path);
+  } catch (e) {
+    if (GONE.test(e instanceof Error ? e.message : String(e))) throw new RemoteConflictError(name, true);
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(`${name} could not be checked before saving, so nothing was written. (${why})`);
+  }
+  if (normalizeEol(decodeUtf8(bytes, name)) !== normalizeEol(original)) throw new RemoteConflictError(name, false);
+}
+
 export const GITHUB_SAVE_UNAVAILABLE = 'Saving GitHub documents is not available yet. Nothing was written.';
 
 /**
@@ -224,6 +254,8 @@ async function saveLocal(path: string, text: string, expected: LocalStat | undef
 }
 
 const tauriFiles: FileAccess = {
+  assertUnchanged: assertPlainUnchanged,
+
   async pickDocument() {
     const path = await open({
       multiple: false,

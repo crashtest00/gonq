@@ -182,10 +182,10 @@ export function useDocument() {
     [patch],
   );
 
-  /** A tab's current name, path, dirty state and the text to write for it, read without waiting for a render. */
+  /** A tab's current name, path, dirty state and the text to write for it and the file as last read or saved, read without waiting for a render. */
   const peek = useCallback((id: number) => {
     const t = stateRef.current.tabs.find((x) => x.id === id);
-    return t ? { meta: t.meta, text: toFileText(t.text, t.original), dirty: isDirty(t) } : null;
+    return t ? { meta: t.meta, text: toFileText(t.text, t.original), original: t.original, dirty: isDirty(t) } : null;
   }, []);
   const peekTabs = useCallback(
     (): TabInfo[] => stateRef.current.tabs.map((t) => ({ id: t.id, name: t.meta.name, path: t.meta.path, dirty: isDirty(t), github: t.meta.github })),

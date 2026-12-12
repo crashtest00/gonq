@@ -75,8 +75,8 @@ export const repoPickerDialog = registerDialog(
 
 export const conflictDialog = registerDialog(
   'conflict',
-  ({ name, deleted, close }: { name: string; deleted: boolean } & DialogClose<ConflictChoice>) => (
-    <ConflictDialog name={name} deleted={deleted} onChoose={close} />
+  ({ name, deleted, where, close }: { name: string; deleted: boolean; where?: string } & DialogClose<ConflictChoice>) => (
+    <ConflictDialog name={name} deleted={deleted} where={where} onChoose={close} />
   ),
   'cancel' as ConflictChoice,
 );
