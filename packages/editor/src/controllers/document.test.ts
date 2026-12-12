@@ -9,6 +9,7 @@ function setup(files: Partial<FileAccess>, choices: { unsaved?: 'save' | 'discar
   const options: DocumentControllerOptions = {
     files: files as FileAccess,
     confirmUnsaved: async (name) => (calls.unsaved.push(name), choices.unsaved ?? 'cancel'),
+    confirmReload: async () => true,
     confirmConflict: async (c) => (calls.conflict.push(c), choices.conflict ?? 'cancel'),
     onError: (m) => calls.errors.push(m),
     onNotice: () => {},

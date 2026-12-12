@@ -1,8 +1,8 @@
 /**
  * useDocumentController: the document session shared by every shell (desktop today, mobile next). Owns the
- * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, the unsaved-changes
+ * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Reload, the unsaved-changes
  * guard on closing a tab or the window (platform/lifecycle.ts) and the save-conflict decision. It renders no
- * dialogs: the shell injects `confirmUnsaved` and `confirmConflict` as async callbacks and shows banners from
+ * dialogs: the shell injects `confirmUnsaved`, `confirmReload` and `confirmConflict` as async callbacks and shows banners from
  * `onError` / `onNotice` / `onSaving`. GitHub commits stay with the shell (`commitGithub`).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import { GitHubError, ensureSignedIn, parseGithubPath, type GithubDocument } fro
 import { guardClose } from '../platform/lifecycle';
 import { isLocalPath } from '../platform/local';
 import { RemoteConflictError, RemoteFileError, isSshPath, remoteHost } from '../platform/remote';
+import { normalizeEol } from '../document/eol';
 import { pathExists } from '../platform/folders';
 import { addRecent, allowRecentDocument, listRecents, removeRecent, type RecentDocument } from '../platform/recents';
 import type { DocumentMeta } from '../document/useDocument';
@@ -23,6 +24,8 @@ export interface DocumentControllerOptions {
   files: FileAccess;
   /** Asks what to do with a dirty tab that is about to close. */
   confirmUnsaved: (name: string) => Promise<UnsavedChoice>;
+  /** Asks whether to discard a dirty tab's unsaved changes for a Reload; true to discard. */
+  confirmReload: (name: string) => Promise<boolean>;
   /** Asks what to do when the file changed (or vanished) under a save. */
   confirmConflict: (conflict: { name: string; deleted: boolean }) => Promise<ConflictChoice>;
   /** Save on a GitHub tab; true when committed. Out of this controller's scope (the GitHub controller). */
@@ -214,6 +217,40 @@ export function useDocumentController(options: DocumentControllerOptions) {
     [files, session.findByPath, session.activate, session.open, remember, forget, failed],
   );
 
+  /**
+   * Reload: re-reads the active tab through files.openPath (every source kind), after asking when it has unsaved changes,
+   * then `apply`s the text to the editor (a minimal-diff transaction) and refreshes the tab's text, original and stat / sha.
+   * Any failure leaves the tab as it was and goes to the error banner.
+   */
+  const reload = useCallback(
+    async (apply: (text: string) => void) => {
+      const id = activeIdRef.current;
+      const tab = id === null ? null : session.peek(id);
+      if (id === null || tab === null) return;
+      const path = tab.meta.path;
+      if (path === null || files.openPath === undefined) {
+        return opts.current.onError(`${tab.meta.name} has no file to reload: it was never saved, or the browser cannot read it again. Reload needs the desktop or mobile app.`);
+      }
+      if (tab.dirty && !(await opts.current.confirmReload(tab.meta.name))) return;
+      try {
+        let opened;
+        try {
+          opened = await files.openPath(path);
+        } catch (e) {
+          if (!(e instanceof GitHubError && e.kind === 'not_signed_in' && (await ensureSignedIn()))) throw e;
+          opened = await files.openPath(path);
+        }
+        if (activeIdRef.current !== id) return opts.current.onError(`${tab.meta.name} was not reloaded: another tab was shown while it was read.`);
+        opts.current.onError(null);
+        apply(normalizeEol(opened.text));
+        session.reloaded(id, opened);
+      } catch (e) {
+        failed(e);
+      }
+    },
+    [files, session.peek, session.reloaded, failed],
+  );
+
   // Closing the window with unsaved changes asks first.
   // Every unsaved tab is asked about in turn; Cancel on any of them keeps the window open.
   const confirmWindowClose = useCallback(async () => {
@@ -234,6 +271,7 @@ export function useDocumentController(options: DocumentControllerOptions) {
     /** Closes the active tab (asking about unsaved changes); does nothing without one. */
     closeTab,
     closeTabById,
+    reload,
     /** Asks about every unsaved tab in turn, as each tab's close control would; false when any answer is Cancel. */
     confirmAllTabs: confirmWindowClose,
     openKnownPath,

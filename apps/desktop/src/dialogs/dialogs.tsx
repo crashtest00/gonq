@@ -16,6 +16,7 @@ import type { RepoRef } from '@gonq/editor/features/github/openPr';
 import type { SessionBranch } from '@gonq/editor/features/github/sessionBranches';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { RepoPickerDialog, type RepoChoice } from '../components/RepoPickerDialog';
+import { ReloadDialog } from '../components/ReloadDialog';
 import { UnsavedChangesDialog, type UnsavedChoice } from '../components/UnsavedChangesDialog';
 import { registerDialog, type DialogClose } from '@gonq/editor/dialogs/DialogHost';
 
@@ -83,6 +84,13 @@ export const unsavedChangesDialog = registerDialog(
   'unsaved-changes',
   ({ name, close }: { name: string } & DialogClose<UnsavedChoice>) => <UnsavedChangesDialog name={name} onChoose={close} />,
   'cancel' as UnsavedChoice,
+);
+
+/** Resolves true when the user chose to discard unsaved changes and reload the document. */
+export const reloadDialog = registerDialog(
+  'reload',
+  ({ name, close }: { name: string } & DialogClose<boolean>) => <ReloadDialog name={name} onChoose={close} />,
+  false,
 );
 
 /** Resolves true when the user chose to close the document and change branch. */

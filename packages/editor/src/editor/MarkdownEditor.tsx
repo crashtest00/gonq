@@ -4,7 +4,7 @@
  * selection and table target to App.tsx; shows the marker of `activeThreadKey` as active.
  */
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
-import { EditorState, type Extension, type StateEffect } from '@codemirror/state';
+import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { caretOffset, keepCaretVisible } from './caretAnchor';
@@ -40,6 +40,11 @@ export interface EditorHandle {
   format(format: Format, url?: string): void;
   /** Replaces the document text (comment-thread operations) as one undoable change; only the differing middle is touched. */
   setText(next: string): void;
+  /**
+   * Replaces the document with `next` (a reload from the source) as one change touching only the differing middle, so caret and scroll
+   * stay put. Editable tabs get an undo entry; a read-only tab (which the facet does not guard here) is updated without history.
+   */
+  replaceText(next: string): void;
   /** Scrolls the text at `offset` to the top of the canvas; `select` also puts the caret there. */
   reveal(offset: number, select?: boolean): void;
   /**
@@ -243,6 +248,13 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
         const change = diff(v.state.doc.toString(), next);
         if (change.from === change.to && change.insert === '') return;
         v.dispatch({ changes: change, userEvent: 'input.replace', annotations: threadEdit.of(true) });
+      },
+      replaceText(next) {
+        const v = view.current;
+        if (!v) return;
+        const change = diff(v.state.doc.toString(), next);
+        if (change.from === change.to && change.insert === '') return;
+        v.dispatch({ changes: change, userEvent: 'input.replace', annotations: Transaction.addToHistory.of(!v.state.readOnly) });
       },
       reveal(offset, select = false) {
         const v = view.current;
