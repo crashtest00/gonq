@@ -25,7 +25,7 @@ async function reloadAndSave(first: OpenedDocument, next: OpenedDocument) {
   type('x');
   await menu(app.user, 'File', /^Save(?! As)/);
   await waitFor(() => expect(app.saveDocument).toHaveBeenCalled());
-  return app.saveDocument.mock.calls[0][0] as { path: string; text: string; remote?: unknown; local?: unknown };
+  return app.saveDocument.mock.calls[0][0] as unknown as { path: string; text: string; remote?: unknown; local?: unknown };
 }
 
 it('ssh:// tab: new text, clean, and the save carries the refreshed remote version', async () => {
