@@ -1,4 +1,4 @@
-/** Navigator Refresh (plain, branch still exists) leaves open tabs, unsaved edits and the current-file highlight untouched and never switches branch. */
+/** Navigator Refresh (plain, branch still exists) leaves open tabs, unsaved edits and the current-file highlight untouched when their files did not change on GitHub and never switches branch. */
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { docText, settleEditors, type } from '@gonq/editor/testing/editor';
@@ -57,7 +57,7 @@ it('a plain refresh keeps the unsaved edit, the tab, the highlighted file row an
   expect(highlighted()).toEqual(['a.md']);
 });
 
-it('with two tabs open a refresh keeps both, the active one and its highlighted row, and reads no file again', async () => {
+it('with two tabs open a refresh keeps both, the active one and its highlighted row, and, the files being unchanged on GitHub, changes nothing in them', async () => {
   const { user } = renderApp({ files: { openPath: openGithub } });
   await user.click(screen.getByTitle('Folder navigator'));
   await user.click(await screen.findByRole('button', { name: /^a\.md.*@ dev/ }));
@@ -82,6 +82,8 @@ it('with two tabs open a refresh keeps both, the active one and its highlighted 
   expect(tabs()).toEqual(before);
   expect(highlighted()).toEqual(['b.md']);
   expect(screen.getByRole('button', { name: 'Branch: dev' })).toBeInTheDocument();
-  expect(reads()).toBe(readsBefore);
+  // Each open tab was read once to compare its version with GitHub's; nothing changed, so nothing was reloaded or asked.
+  await waitFor(() => expect(reads()).toBe(readsBefore + 2));
+  expect(docText()).toBe('# b.md\n\nbody of b.md');
   expect(screen.queryByRole('dialog')).toBeNull();
 });

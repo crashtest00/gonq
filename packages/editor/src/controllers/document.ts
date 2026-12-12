@@ -1,6 +1,6 @@
 /**
  * useDocumentController: the document session shared by every shell (desktop today, mobile next). Owns the
- * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Reload, the unsaved-changes
+ * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Reload (and reloadChangedGithubTabs, the navigator Refresh's reload of open GitHub tabs that changed on the branch), the unsaved-changes
  * guard on closing a tab or the window (platform/lifecycle.ts) and the save-conflict decision (the check itself is in platform/files.ts, ssh and local:// by version, plain files by content). It renders no
  * dialogs: the shell injects `confirmUnsaved`, `confirmReload` and `confirmConflict` as async callbacks and shows banners from
  * `onError` / `onNotice` / `onSaving`. GitHub commits stay with the shell (`commitGithub`).
@@ -223,6 +223,27 @@ export function useDocumentController(options: DocumentControllerOptions) {
     [files, session.findByPath, session.activate, session.open, remember, forget, failed],
   );
 
+  /** Reads `path` from its source again (every kind), signing in to GitHub first when that is what it needs. */
+  const readAgain = useCallback(
+    async (path: string) => {
+      try {
+        return await files.openPath!(path);
+      } catch (e) {
+        if (!(e instanceof GitHubError && e.kind === 'not_signed_in' && (await ensureSignedIn()))) throw e;
+        return await files.openPath!(path);
+      }
+    },
+    [files],
+  );
+  /** The one place a re-read becomes the tab: the editor takes the text when the tab is shown, the tab takes its new text and stat / sha. */
+  const applyReloaded = useCallback(
+    (id: number, opened: Awaited<ReturnType<typeof readAgain>>, apply: (text: string) => void) => {
+      if (activeIdRef.current === id) apply(normalizeEol(opened.text));
+      session.reloaded(id, opened);
+    },
+    [session.reloaded],
+  );
+
   /**
    * Reload: re-reads the active tab through files.openPath (every source kind), after asking when it has unsaved changes,
    * then `apply`s the text to the editor (a minimal-diff transaction) and refreshes the tab's text, original and stat / sha.
@@ -239,22 +260,56 @@ export function useDocumentController(options: DocumentControllerOptions) {
       }
       if (tab.dirty && !(await opts.current.confirmReload(tab.meta.name))) return;
       try {
-        let opened;
-        try {
-          opened = await files.openPath(path);
-        } catch (e) {
-          if (!(e instanceof GitHubError && e.kind === 'not_signed_in' && (await ensureSignedIn()))) throw e;
-          opened = await files.openPath(path);
-        }
+        const opened = await readAgain(path);
         if (activeIdRef.current !== id) return opts.current.onError(`${tab.meta.name} was not reloaded: another tab was shown while it was read.`);
         opts.current.onError(null);
-        apply(normalizeEol(opened.text));
-        session.reloaded(id, opened);
+        applyReloaded(id, opened, apply);
       } catch (e) {
         failed(e);
       }
     },
-    [files, session.peek, session.reloaded, failed],
+    [files, session.peek, readAgain, applyReloaded, failed],
+  );
+
+  /**
+   * The navigator Refresh on a GitHub repository: every open tab of `at` (owner, repo and branch; other branches are
+   * left alone) is read again, and the ones whose blob sha differs from the tab's are reloaded the way Reload does
+   * (`apply` puts the text into the editor when that tab is the shown one). A clean tab reloads at once; a dirty one
+   * asks first and keeps its edits on Cancel. A file gone from the branch keeps its tab and is reported as a notice.
+   * Every tab is read before any is touched, so a failure (offline, rate limit) shows the error and changes nothing.
+   */
+  const reloadChangedGithubTabs = useCallback(
+    async (at: { owner: string; repo: string; branch: string }, apply: (text: string) => void) => {
+      const tabs = session
+        .peekTabs()
+        .filter((t) => t.path !== null && t.github?.owner === at.owner && t.github.repo === at.repo && t.github.branch === at.branch);
+      if (tabs.length === 0) return;
+      if (files.openPath === undefined) return opts.current.onError('Reloading open GitHub files needs the desktop or mobile app.');
+      const changed: { id: number; opened: Awaited<ReturnType<typeof readAgain>> }[] = [];
+      const gone: string[] = [];
+      try {
+        for (const t of tabs) {
+          try {
+            const opened = await readAgain(t.path!);
+            if (opened.github?.sha !== t.github!.sha) changed.push({ id: t.id, opened });
+          } catch (e) {
+            if (e instanceof GitHubError && e.kind === 'path_not_found') gone.push(t.name);
+            else throw e;
+          }
+        }
+      } catch (e) {
+        return failed(e);
+      }
+      for (const { id, opened } of changed) {
+        const tab = session.peek(id);
+        if (tab === null) continue;
+        if (tab.dirty && !(await opts.current.confirmReload(tab.meta.name))) continue;
+        if (session.peek(id) === null) continue;
+        applyReloaded(id, opened, apply);
+      }
+      if (gone.length > 0) opts.current.onNotice(`${gone.join(', ')} ${gone.length === 1 ? 'no longer exists' : 'no longer exist'} on branch ${at.branch}. The tab${gone.length === 1 ? ' keeps' : 's keep'} the text it had.`);
+    },
+    [files, session.peekTabs, session.peek, readAgain, applyReloaded, failed],
   );
 
   // Closing the window with unsaved changes asks first.
@@ -278,6 +333,7 @@ export function useDocumentController(options: DocumentControllerOptions) {
     closeTab,
     closeTabById,
     reload,
+    reloadChangedGithubTabs,
     /** Asks about every unsaved tab in turn, as each tab's close control would; false when any answer is Cancel. */
     confirmAllTabs: confirmWindowClose,
     openKnownPath,

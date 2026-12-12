@@ -1,6 +1,6 @@
 /**
  * The folder navigator sidebar: Project folder tree (local or ssh://, listed lazily in chunks; or the GitHub
- * repo navigator when `repo` is set; both have a Refresh button (shown disabled when nothing is open), also View > Refresh Navigator via `refreshSignal`, that re-lists the tree in place keeping expanded folders and scroll, shows a busy state and keeps the rows when the re-list fails) and Recent documents. Re-exports basename and relativeTime (now in @gonq/editor/model/recentRow) and exports the row-chunk/spinner constants.
+ * repo navigator when `repo` is set; both have a Refresh button (shown disabled when nothing is open), also View > Refresh Navigator via `refreshSignal`, that re-lists the tree in place keeping expanded folders and scroll, shows a busy state and keeps the rows when the re-list fails; `onRepoRefreshed` is passed on to the repo navigator) and Recent documents. Re-exports basename and relativeTime (now in @gonq/editor/model/recentRow) and exports the row-chunk/spinner constants.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useState } from 'react';
 import { ChevronRight, File, Folder, Loader2, RefreshCw, X } from 'lucide-react';
@@ -210,10 +210,13 @@ export function FolderSidebar({
   onOpenRecent,
   onRemoveRecent,
   refreshSignal = 0,
+  onRepoRefreshed,
 }: {
   folder: string | null;
   /** Bumped by App (View > Refresh Navigator) to refresh like the button does. */
   refreshSignal?: number;
+  /** Passed to the repo navigator: called after its Refresh listed the tree without error. */
+  onRepoRefreshed?: (repo: RepoState) => void;
   /** An open GitHub repository; it takes the Project folder section from `folder`. */
   repo?: RepoState | null;
   /** Branches created in this session on the open repository. */
@@ -240,7 +243,7 @@ export function FolderSidebar({
           <SectionHeader label="Project folder" open={projectOpen} onToggle={() => setProjectOpen((o) => !o)} />
           {projectOpen &&
             (repo !== null ? (
-              <RepoNavigator repo={repo} refreshSignal={refreshSignal} currentPath={currentPath} createdBranches={createdBranches} onBranchChange={onBranchChange ?? (() => {})} onCreateBranch={onCreateBranch} onOpenFile={onOpenFile} />
+              <RepoNavigator repo={repo} refreshSignal={refreshSignal} onRefreshed={onRepoRefreshed} currentPath={currentPath} createdBranches={createdBranches} onBranchChange={onBranchChange ?? (() => {})} onCreateBranch={onCreateBranch} onOpenFile={onOpenFile} />
             ) : folder !== null ? (
               <>
                 <div className="mb-1 flex min-w-0 items-center gap-1">

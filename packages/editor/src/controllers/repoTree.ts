@@ -2,7 +2,8 @@
  * The GitHub repository navigator's logic, shared by the desktop RepoNavigator and the mobile repo screen: useRepoTree
  * (lazy folder listings, expanded folders, "Show more" counts, and Refresh that re-lists the root and the expanded
  * folders in place, keeps the rows when a re-list fails and falls back to the default branch when the open branch was
- * deleted), useBranchList (the paged branch list plus this session's branches), filterBranches, describeError (the
+ * deleted, and tells `onRefreshed` once a refresh listed everything, so the shell can reload the open tabs of that
+ * repository and branch that changed on GitHub), useBranchList (the paged branch list plus this session's branches), filterBranches, describeError (the
  * wording of every listing error) and errorParts. Renders nothing: each shell draws the rows.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -118,9 +119,10 @@ export const rootPath = (repo: RepoState): string => githubPath({ ...repo, path:
 /**
  * The folder tree of `repo`. Switching branch reloads it and keeps only the expanded folders that exist on the new
  * branch. `refresh()` (or `refreshSignal` changing) re-lists in place; `onBranchChange` is called only with the
- * default branch, when a refresh finds the open branch deleted.
+ * default branch, when a refresh finds the open branch deleted. `onRefreshed` is called with the shown repository and
+ * branch after a refresh that re-listed everything without an error (never on the first load or a branch change).
  */
-export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) => void, refreshSignal = 0) {
+export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) => void, refreshSignal = 0, onRefreshed?: (repo: RepoState) => void) {
   const root = rootPath(repo);
   const [listings, setListings] = useState<Map<string, Listing>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -138,6 +140,8 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
   const loadedRoot = useRef(root);
   const onBranchChangeRef = useRef(onBranchChange);
   onBranchChangeRef.current = onBranchChange;
+  const onRefreshedRef = useRef(onRefreshed);
+  onRefreshedRef.current = onRefreshed;
   const branchRef = useRef(repo.branch);
   branchRef.current = repo.branch;
 
@@ -194,6 +198,7 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
       setListings(new Map());
       setShown(new Map());
     }
+    const refreshing = busyRef.current;
     const finishRefresh = (error: unknown) => {
       if (!busyRef.current) return;
       busyRef.current = false;
@@ -240,6 +245,7 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
       }
       setExpanded(survivors);
       finishRefresh(failedFolder);
+      if (refreshing && failedFolder === null) onRefreshedRef.current?.({ owner: at.owner, repo: at.repo, branch: at.branch });
     })().catch(() => finishRefresh(null));
   }, [root, load, refreshKey]);
 
