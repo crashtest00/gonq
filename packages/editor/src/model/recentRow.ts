@@ -5,6 +5,7 @@
  * ("Notes/sub" for a file in a picked folder, "Folder" for a folder root, else null; never a storage path), and
  * recentLabel (the one-line name File > Open Recent shows: basename plus the same detail the rows show).
  */
+import { contentFileName, isContentPath } from '../platform/files';
 import { parseGithubPath } from '../platform/github';
 import { isSshPath, remoteAccount } from '../platform/remote';
 import { isLocalFolderRoot, isLocalPath, localDisplayPath, localFileName, parseLocalPath, localTreeName } from '../platform/local';
@@ -17,6 +18,7 @@ export function basename(path: string): string {
     const h = parseLocalPath(path);
     return h === null ? path : localFileName(path) || localTreeName(h.tree);
   }
+  if (isContentPath(path)) return contentFileName(path);
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 

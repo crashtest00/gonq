@@ -1,8 +1,8 @@
 // Image files for the editor live behind this boundary: native reads (Tauri fs, ssh, local:// folders on Android) and Insert > Image
-// (including copying a picked picture into a local:// document's folder) stay here; the browser gets a clear error instead of a different UI.
+// (including copying a picked picture into a local:// document's folder) stay here; a content:// document (Android picker) shows no relative pictures; the browser gets a clear error instead of a different UI.
 import { open } from '@tauri-apps/plugin-dialog';
 import { readFile, stat } from '@tauri-apps/plugin-fs';
-import { isTauri } from './files';
+import { isContentPath, isTauri } from './files';
 import { isSshPath, remoteRead } from './remote';
 import { LOCAL_OUTSIDE, LocalFileError, childHandle, createLocalBytes, existsLocal, isDocumentGrant, isLocalPath, parseLocalPath, readLocal, statLocal, localPath } from './local';
 
@@ -92,6 +92,7 @@ async function read(src: string, docPath: string | null): Promise<string> {
   if (DIRECT.test(src)) return src;
   if (!isTauri()) throw new Error('Images stored next to the document can only be shown in the desktop app.');
   if (docPath === null && !/^([\\/]|[A-Za-z]:[\\/])/.test(src)) throw new Error('Save the document to show images next to it.');
+  if (docPath !== null && isContentPath(docPath) && !DIRECT.test(src)) throw new Error('Pictures next to a file opened from the Android picker cannot be shown.');
   const path = resolveImagePath(src, docPath ?? '');
   const bytes = isLocalPath(docPath) ? await readLocalImage(path) : isSshPath(docPath) ? (await remoteRead(path)).bytes : await readFile(path);
   const type = MIME[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
