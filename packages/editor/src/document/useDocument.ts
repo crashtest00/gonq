@@ -1,6 +1,7 @@
 /**
  * useDocument: the open tabs (text as the editor holds it, the file as last read/saved, dirty, undo/redo
  * availability, raw mode, remote stat) and the active one. The editor keeps each tab's caret, scroll and history.
+ * `saved` records a write; `reloaded` records a re-read from the source (new text as a clean tab, refreshed stat / sha).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { OpenedDocument } from '../platform/files';

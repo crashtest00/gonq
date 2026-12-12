@@ -1,6 +1,7 @@
 /**
  * Registers every app dialog with DialogHost and exports the typed handles App.tsx opens them with. Each entry
  * adapts an existing dialog component (its props and wording are unchanged) to resolve through `close`.
+ * `reloadDialog` asks whether to discard unsaved changes for File > Reload.
  */
 import type { FileAccess } from '@gonq/editor/platform/files';
 import { AboutDialog } from '../components/AboutDialog';

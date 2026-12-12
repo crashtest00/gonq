@@ -3,6 +3,7 @@
  * AddCommentBar run commands against (document session, GitHub controller, theme, the screens Settings…/Agent skill…/About
  * push) and owns the editor handle and the editor's selection. useCommandHost() hands { ctx, editor, setSelection } to
  * screens; the editor screen fills the editor ref and reports selection and caret through setSelection.
+ * Reload re-reads the active document and applies it through the editor handle's replaceText.
  * Add Comment starts the new-comment draft in the Comments sheet (shell/comments), or focuses the draft already open.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
