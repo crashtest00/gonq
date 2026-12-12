@@ -39,7 +39,7 @@ export function useLocalSaveRef(): MutableRefObject<LocalSaveHooks | null> {
 
 export function DocumentProvider({ children }: { children: ReactNode }) {
   const { setError, setNotice } = useNotices();
-  const { confirmUnsaved, confirmConflict } = useDialogs();
+  const { confirmUnsaved, confirmConflict, confirmReload } = useDialogs();
   const commitRef = useRef<CommitGithub | null>(null);
   const localSaveRef = useRef<LocalSaveHooks | null>(null);
   const mobile = useMemo(() => mobileFiles(files, localSaveRef), []);
@@ -48,6 +48,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     commitGithub: (...args) => commitRef.current!(...args),
     confirmUnsaved,
     confirmConflict,
+    confirmReload,
     onError: setError,
     onNotice: setNotice,
     onSaving: () => {},

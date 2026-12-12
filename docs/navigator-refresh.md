@@ -30,3 +30,7 @@ Refresh switches to the default branch, asking first when the open document has 
 
 The icon spins and the button is disabled until the listing finishes, so a second click cannot start another one. A
 failed refresh never empties the tree: the rows and expanded folders stay and an error is shown.
+
+## Reload (File > Reload)
+
+Refresh re-lists the tree; it never re-reads open documents. To re-read the active document from its source (local, `content://`, SSH or a GitHub branch tip, including a read-only pull-request tab) use File > Reload, the Reload button beside Save in the desktop toolbar, or the Reload button in the mobile editing bars. With unsaved changes it asks before discarding them. On an editable tab Undo restores the text from before the reload. A document that was never saved, or one the browser opened from a file picker, shows an error instead.

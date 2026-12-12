@@ -198,6 +198,21 @@ export function useDocument() {
     [patch],
   );
 
+  /**
+   * Tab `id` was read again from its source: `doc`'s text becomes both the text and the file as last read (so the tab
+   * is clean) and its stat / sha replace the stored ones, so the next save compares against what was just read.
+   */
+  const reloaded = useCallback(
+    (id: number, doc: OpenedDocument) =>
+      patch(id, (t) => ({
+        ...t,
+        meta: { ...t.meta, remote: doc.remote, local: doc.local, github: doc.github },
+        text: normalizeEol(doc.text),
+        original: doc.text,
+      })),
+    [patch],
+  );
+
   const tabInfos = useMemo(() => state.tabs.map((t): TabInfo => ({ id: t.id, name: t.meta.name, path: t.meta.path, dirty: isDirty(t), github: t.meta.github })), [state.tabs]);
   const tabIds = useMemo(() => state.tabs.map((t) => t.id), [state.tabs]);
 
@@ -225,7 +240,8 @@ export function useDocument() {
       peekTabs,
       dirtyIds,
       saved,
+      reloaded,
     }),
-    [meta, tabInfos, tabIds, state.activeId, active, open, openUntitled, close, closeSelectingNone, move, activate, findByPath, setRaw, edited, peek, peekTabs, dirtyIds, saved],
+    [meta, tabInfos, tabIds, state.activeId, active, open, openUntitled, close, closeSelectingNone, move, activate, findByPath, setRaw, edited, peek, peekTabs, dirtyIds, saved, reloaded],
   );
 }

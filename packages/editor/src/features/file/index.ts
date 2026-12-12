@@ -1,5 +1,5 @@
 /**
- * The File menu and its document commands (New, Open, Open Recent, Open Folder, Connect to Server, Save, Save As, Close Tab),
+ * The File menu and its document commands (New, Open, Open Recent, Open Folder, Connect to Server, Save, Save As, Reload, Close Tab),
  * registered with the command registry as a side effect of being imported (see commands/index.ts).
  */
 import { recentLabel } from '../../model/recentRow';
@@ -26,6 +26,7 @@ defineCommand({ id: 'file.connect', menu: 'file', group: 0, order: 40, label: 'C
 
 defineCommand({ id: 'file.save', menu: 'file', group: 1, order: 10, label: 'Save', shortcut: 'Ctrl+S', enabled: (ctx) => ctx.hasDocument, run: (ctx) => ctx.save() });
 defineCommand({ id: 'file.saveAs', menu: 'file', group: 1, order: 15, label: 'Save As…', shortcut: 'Ctrl+Shift+S', enabled: (ctx) => ctx.hasDocument, run: (ctx) => ctx.saveAs() });
+defineCommand({ id: 'file.reload', menu: 'file', group: 1, order: 20, label: 'Reload', enabled: (ctx) => ctx.hasDocument, run: (ctx) => ctx.reload() });
 
 // Ctrl+W closes the tab but the menu has never shown it.
 defineCommand({ id: 'file.closeTab', menu: 'file', group: 2, order: 10, label: 'Close Tab', shortcut: 'Ctrl+W', showShortcut: false, enabled: (ctx) => ctx.hasDocument, run: (ctx) => ctx.closeTab() });

@@ -27,6 +27,8 @@ export interface CommandContext {
   openDialog: typeof openDialog;
   save: Action;
   saveAs: Action;
+  /** Re-reads the active document from its source (asking first when it has unsaved changes); File > Reload. */
+  reload: Action;
   /** The active tab is a GitHub file: Save (Ctrl+S) commits it. */
   isGithubTab: boolean;
   /** The active tab is read-only: a pull request is open for its GitHub branch. */

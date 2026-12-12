@@ -19,6 +19,7 @@ import {
   connectDialog,
   settingsDialog,
   repoPickerDialog,
+  reloadDialog,
   unsavedChangesDialog,
   branchChangeDialog,
 } from './dialogs/dialogs';
@@ -71,6 +72,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     files,
     confirmUnsaved: (name) => openDialog(unsavedChangesDialog, { name }),
     confirmConflict: (conflict) => openDialog(conflictDialog, conflict),
+    confirmReload: (name) => openDialog(reloadDialog, { name }),
     commitGithub: (...args) => commitGithubRef.current!(...args),
     onError: setError,
     onNotice: setNotice,
@@ -519,6 +521,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     openDialog,
     save: () => void doc.save(),
     saveAs: () => void doc.saveAs(),
+    reload: () => void doc.reload((t) => editor.current?.replaceText(t)),
     isGithubTab: meta?.github !== undefined,
     readOnly: readOnlyPull !== null,
     commit: () => void doc.save(),
@@ -594,7 +597,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {readOnlyPull !== null && <ReadOnlyBanner pull={readOnlyPull} />}
-          {meta !== null && <EditToolbar onSave={() => void saveCommand?.run?.(commandContext)} canSave={saveCommand?.enabled?.(commandContext) ?? true} canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo} onFormat={(f, url) => editor.current?.format(f, url)} />}
+          {meta !== null && <EditToolbar onSave={() => void saveCommand?.run?.(commandContext)} canSave={saveCommand?.enabled?.(commandContext) ?? true} onReload={() => commandContext.reload()} canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo} onFormat={(f, url) => editor.current?.format(f, url)} />}
           {meta !== null && tableTarget !== null && (
             <TableToolbar
               target={tableTarget}
