@@ -1,7 +1,8 @@
 // Native file access lives behind this boundary so the web beta stays usable:
 // in a browser, File > Open falls back to an <input type="file">. Exports FileAccess and `files`
 // (desktop or web); ssh:// paths are routed to remote.ts, github:// paths to github.ts (openGithub; saving one
-// is not available yet), local:// paths (a folder picked on Android) to local.ts.
+// is not available yet), local:// paths (a folder picked on Android) to local.ts. A content:// path (a file the
+// Android system picker returned) is read in place; the folder grant for its images is best-effort and never needed.
 import { commands } from './bindings';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeTextFile } from '@tauri-apps/plugin-fs';
@@ -102,6 +103,50 @@ function basename(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+/** A document the Android system picker returned: an opaque URI, not a path with a folder next to it. */
+export const isContentPath = (path: string): boolean => /^content:\/\//i.test(path);
+
+/** The file name a content:// URI ends in (its last segment, percent-decoded, after any `volume:` or folder prefix). */
+export function contentFileName(path: string): string {
+  const last = path.split(/[?#]/)[0].split('/').pop() ?? path;
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {
+    /* keep the text as written */
+  }
+  return decoded.split(/[:/]/).pop() || decoded || path;
+}
+
+const displayName = (path: string): string => (isContentPath(path) ? contentFileName(path) : basename(path));
+
+/**
+ * Lets the document's own folder (only) be read, for relative images. Best-effort: a content:// pick has no folder
+ * in the fs scope and the grant is refused, which must not discard a document that was read.
+ */
+async function allowFolder(path: string): Promise<void> {
+  try {
+    await commands.allowDocumentFolder(path);
+  } catch {
+    // Images are a nicety; the file itself was read.
+  }
+}
+
+/** Reads a picked or recent file. A content:// file that cannot be read says which file and that access to it is gone. */
+async function readDocument(path: string, name: string): Promise<OpenedDocument> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(path);
+  } catch (e) {
+    if (!isContentPath(path)) throw e;
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(`${name} could not be opened: access to it was lost, or it was moved or deleted. Pick it again with File > Open. (${why})`);
+  }
+  const text = decodeUtf8(bytes, name);
+  await allowFolder(path);
+  return { name, path, text };
+}
+
 /** The text goes to disk exactly as held: no newline, BOM or whitespace normalisation. */
 async function tauriWrite(path: string, text: string): Promise<SavedDocument> {
   await writeTextFile(path, text);
@@ -186,21 +231,14 @@ const tauriFiles: FileAccess = {
       filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
     });
     if (path === null) return null;
-    const name = basename(path);
-    const text = decodeUtf8(await readFile(path), name);
-    // Lets the document's own folder (only) be read, for relative images.
-    await commands.allowDocumentFolder(path);
-    return { name, path, text };
+    return readDocument(path, displayName(path));
   },
 
   async openPath(path) {
     if (isGithubPath(path)) return openGithub(path);
     if (isSshPath(path)) return openRemote(path);
     if (isLocalPath(path)) return openLocal(path);
-    const name = basename(path);
-    const text = decodeUtf8(await readFile(path), name);
-    await commands.allowDocumentFolder(path);
-    return { name, path, text };
+    return readDocument(path, displayName(path));
   },
 
   async saveDocument(doc, taken, options) {

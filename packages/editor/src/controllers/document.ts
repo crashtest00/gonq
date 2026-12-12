@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDocument } from '../document/useDocument';
-import type { FileAccess } from '../platform/files';
+import { isContentPath, type FileAccess } from '../platform/files';
 import { GitHubError, ensureSignedIn, parseGithubPath, type GithubDocument } from '../platform/github';
 import { guardClose } from '../platform/lifecycle';
 import { isLocalPath } from '../platform/local';
@@ -185,7 +185,8 @@ export function useDocumentController(options: DocumentControllerOptions) {
       if (existing !== null) return session.activate(existing);
       try {
         // A local:// recent needs no scope entry: openPath checks its grant and root itself and removes the recent when they fail.
-        if (fromRecents && github === null && !isLocalPath(path)) {
+        // A content:// recent has no folder to grant and no path to stat: openPath reads it and names it when access is gone.
+        if (fromRecents && github === null && !isLocalPath(path) && !isContentPath(path)) {
           await allowRecentDocument(path);
           // A remote file stays in the list when its host is unreachable; opening it reports why.
           if (!isSshPath(path) && !(await pathExists(path))) {
