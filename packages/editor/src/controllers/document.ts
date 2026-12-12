@@ -1,7 +1,7 @@
 /**
  * useDocumentController: the document session shared by every shell (desktop today, mobile next). Owns the
  * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Reload, the unsaved-changes
- * guard on closing a tab or the window (platform/lifecycle.ts) and the save-conflict decision. It renders no
+ * guard on closing a tab or the window (platform/lifecycle.ts) and the save-conflict decision (the check itself is in platform/files.ts, ssh and local:// by version, plain files by content). It renders no
  * dialogs: the shell injects `confirmUnsaved`, `confirmReload` and `confirmConflict` as async callbacks and shows banners from
  * `onError` / `onNotice` / `onSaving`. GitHub commits stay with the shell (`commitGithub`).
  */
@@ -27,7 +27,7 @@ export interface DocumentControllerOptions {
   /** Asks whether to discard a dirty tab's unsaved changes for a Reload; true to discard. */
   confirmReload: (name: string) => Promise<boolean>;
   /** Asks what to do when the file changed (or vanished) under a save. */
-  confirmConflict: (conflict: { name: string; deleted: boolean }) => Promise<ConflictChoice>;
+  confirmConflict: (conflict: { name: string; deleted: boolean; where?: string }) => Promise<ConflictChoice>;
   /** Save on a GitHub tab; true when committed. Out of this controller's scope (the GitHub controller). */
   commitGithub?: (id: number, gh: GithubDocument, text: string, dirty: boolean, meta: DocumentMeta) => Promise<boolean>;
   onError: (message: string | null) => void;
@@ -80,12 +80,18 @@ export function useDocumentController(options: DocumentControllerOptions) {
         else if (tab.meta.path === null) saved = await files.saveDocument({ ...doc, path: null }, taken);
         else {
           try {
+            await files.assertUnchanged?.(tab.meta.path, tab.meta.name, tab.original);
             saved = await files.saveDocument(doc);
           } catch (e) {
             if (!(e instanceof RemoteConflictError)) throw e;
             if (slow !== null) clearTimeout(slow);
             opts.current.onSaving(null);
-            const choice = await opts.current.confirmConflict({ name: e.name_, deleted: e.deleted });
+            const choice = await opts.current.confirmConflict({
+              name: e.name_,
+              deleted: e.deleted,
+              // Left out for ssh (the dialog's default "on the server"); a local or content:// file is on disk.
+              where: remotePath === null ? 'on disk' : undefined,
+            });
             // Cancel leaves the tab unsaved, text intact.
             if (choice === 'cancel') return false;
             saved = await files.saveDocument(doc, undefined, { force: true });

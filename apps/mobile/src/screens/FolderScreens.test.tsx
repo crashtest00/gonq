@@ -141,12 +141,12 @@ it('a file changed behind our back asks Cancel / Overwrite: Cancel keeps the cha
   saf.tick();
   saf.put(TREE, 'a.md', '# changed elsewhere');
   await menu(user, 'Save');
-  let sheetEl = await screen.findByRole('dialog', { name: /changed on the server since you opened it/ });
+  let sheetEl = await screen.findByRole('dialog', { name: /changed on disk since you opened it/ });
   await user.click(within(sheetEl).getByRole('button', { name: 'Cancel' }));
   expect(saf.text(TREE, 'a.md')).toBe('# changed elsewhere');
   expect(screen.getByTitle('Unsaved changes')).toBeInTheDocument();
   await menu(user, 'Save');
-  sheetEl = await screen.findByRole('dialog', { name: /changed on the server since you opened it/ });
+  sheetEl = await screen.findByRole('dialog', { name: /changed on disk since you opened it/ });
   await user.click(within(sheetEl).getByRole('button', { name: 'Overwrite' }));
   await waitFor(() => expect(saf.text(TREE, 'a.md')).toBe('X# a'));
 });
