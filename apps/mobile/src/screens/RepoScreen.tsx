@@ -6,7 +6,8 @@
  * and a file opens as a github:// document in the editor. Error wording is describeError's. Wide rows scroll sideways
  * (the .m-hscroll cue). Exports <RepoNavigator/>; opening a file calls `onOpenFile` (the sheet closes and the editor shows).
  */
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
+import type { EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import {
   BRANCH_RENDER_CAP,
   ROW_CHUNK,
@@ -17,7 +18,7 @@ import {
 } from '@gonq/editor/controllers/repoTree';
 import { ensureSignedIn } from '@gonq/editor/platform/github';
 import { BottomSheet } from '../shell/BottomSheet';
-import { useCommandHost } from '../shell/commandContext';
+import { useOptionalCommandHost } from '../shell/commandContext';
 import { useDocuments } from '../shell/documents';
 import { useGithub } from '../shell/github';
 
@@ -88,7 +89,7 @@ function BranchSheet({ owner, repo, branch, extra, refreshKey, onSelect, onClose
 export function RepoNavigator({ onOpenFile }: { onOpenFile: () => void }) {
   const gh = useGithub();
   const doc = useDocuments();
-  const { editor } = useCommandHost();
+  const editor = useOptionalCommandHost()?.editor ?? null;
   const [branchesOpen, setBranchesOpen] = useState(false);
   const repo = gh.repo;
   if (repo === null) return null;
@@ -98,8 +99,8 @@ export function RepoNavigator({ onOpenFile }: { onOpenFile: () => void }) {
   }} branchesOpen={branchesOpen} setBranchesOpen={setBranchesOpen} />;
 }
 
-function RepoTree({ repo, gh, doc, editor, currentPath, onOpenFile, branchesOpen, setBranchesOpen }: { repo: NonNullable<ReturnType<typeof useGithub>['repo']>; gh: ReturnType<typeof useGithub>; doc: ReturnType<typeof useDocuments>; editor: ReturnType<typeof useCommandHost>['editor']; currentPath: string | null; onOpenFile: (path: string) => void; branchesOpen: boolean; setBranchesOpen: (o: boolean) => void }) {
-  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, (b) => void gh.changeBranch(b), gh.navRefresh, (at) => void doc.reloadChangedGithubTabs(at, (t) => editor.current?.replaceText(t)));
+function RepoTree({ repo, gh, doc, editor, currentPath, onOpenFile, branchesOpen, setBranchesOpen }: { repo: NonNullable<ReturnType<typeof useGithub>['repo']>; gh: ReturnType<typeof useGithub>; doc: ReturnType<typeof useDocuments>; editor: RefObject<EditorHandle> | null; currentPath: string | null; onOpenFile: (path: string) => void; branchesOpen: boolean; setBranchesOpen: (o: boolean) => void }) {
+  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, (b) => void gh.changeBranch(b), gh.navRefresh, (at) => void doc.reloadChangedGithubTabs(at, (t) => editor?.current?.replaceText(t)));
   const created = gh.createdBranches.filter((b) => b.owner === repo.owner && b.repo === repo.repo).map((b) => b.branch);
 
   const renderLevel = (path: string, depth: number) => {
