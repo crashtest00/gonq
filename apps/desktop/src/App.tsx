@@ -583,6 +583,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
             repo={repo}
             createdBranches={gh.createdBranches.filter((b) => b.owner === repo?.owner && b.repo === repo?.repo).map((b) => b.branch)}
             refreshSignal={gh.navRefresh}
+            onRepoRefreshed={(at) => void doc.reloadChangedGithubTabs(at, (t) => editor.current?.replaceText(t))}
             onBranchChange={(branch) => void gh.changeBranch(branch)}
             onCreateBranch={gh.openCreateBranch}
             recents={recents}

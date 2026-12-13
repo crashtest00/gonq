@@ -47,6 +47,11 @@ export function useCommandHost(): CommandHost {
   return host;
 }
 
+/** The host when a <CommandHostProvider/> is above, else null (the repo navigator only needs the editor handle to apply a reload). */
+export function useOptionalCommandHost(): CommandHost | null {
+  return useContext(HostContext);
+}
+
 export function CommandHostProvider({ children }: { children: ReactNode }) {
   const doc = useDocuments();
   const { session } = doc;

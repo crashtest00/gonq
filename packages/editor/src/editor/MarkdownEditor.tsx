@@ -1,7 +1,7 @@
 /**
  * The one CodeMirror 6 editor for the document: one EditorView whose state is swapped per tab. Exposes
  * EditorHandle (format, replaceText for Reload as one minimal-diff change, threads, images, TOC, clipboard, scroll) and reports changes,
- * selection and table target to App.tsx; shows the marker of `activeThreadKey` as active.
+ * selection and table target to App.tsx; shows the marker of `activeThreadKey` as active. A tab reloaded while parked comes back with its new text (the parked state is dropped when its text differs).
  */
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
 import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state';
@@ -183,7 +183,9 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
     if (!v || current.current === props.tabId) return;
     if (current.current !== null) saved.current.set(current.current, { state: v.state, scroll: v.scrollSnapshot() });
     current.current = props.tabId;
-    const back = saved.current.get(props.tabId);
+    // A parked state whose text differs from the tab's (the tab was reloaded while another was shown) is stale: start fresh.
+    const parked = saved.current.get(props.tabId);
+    const back = parked !== undefined && parked.state.doc.toString() === props.text ? parked : undefined;
     v.setState(back?.state ?? createEditorState(props.text, props.raw, extras(), props.readOnly));
     if (back) v.dispatch({ effects: back.scroll });
     else v.scrollDOM.scrollTop = 0;
