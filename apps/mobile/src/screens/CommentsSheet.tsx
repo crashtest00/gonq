@@ -1,5 +1,5 @@
 /**
- * <CommentsSheet/> and <CommentsButton/>: the mobile counterpart of CommentsSidebar.tsx. The sheet ("Comments") is docked
+ * <CommentsSheet/> (with Previous/Next thread buttons, marker order, in the list and thread views) and <CommentsButton/>: the mobile counterpart of CommentsSidebar.tsx. The sheet ("Comments") is docked
  * below the editor, not laid over it, so the editor shrinks above it and the open thread's anchor stays visible (the
  * editor screen reveals it). The list has one row per thread with its own Open/Resolved badge, "No comments yet." when
  * empty and the "Add comment" action (it runs the same Add Comment command as Alt+M; the draft box "New comment" replaces the
@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseCommentMarkers } from '@gonq/editor/comment-threads';
 import { SAVE_KEYS, SAVE_TIP, saveKeyProps, useOnce } from '@gonq/editor/controllers/commentBox';
 import { deleteText, editText, replyText, statusText } from '@gonq/editor/controllers/threadEdits';
-import { listThreads, preview, relativeTime, type ThreadItem } from '@gonq/editor/model/threads';
+import { listThreads, openThreadsByMarker, preview, stepThreadKey, relativeTime, type ThreadItem } from '@gonq/editor/model/threads';
 import { DEFAULT_AUTHOR, getAuthorName } from '@gonq/editor/platform/settings';
 import { BottomSheet } from '../shell/BottomSheet';
 import { useBackHandler } from '../shell/back';
@@ -29,13 +29,30 @@ function Badge({ status }: { status: 'open' | 'resolved' }) {
   );
 }
 
-function ThreadList({ threads, onOpen }: { threads: ThreadItem[]; onOpen(key: string): void }) {
+type Step = 'next' | 'previous';
+
+/** Previous/Next thread buttons: always rendered, disabled when no thread is open. */
+function StepBar({ canStep, onStep }: { canStep: boolean; onStep(direction: Step): void }) {
+  return (
+    <div className="m-step-bar">
+      <button type="button" className="m-tap m-outline" disabled={!canStep} aria-label="Previous thread" title="Previous open thread" onClick={() => onStep('previous')}>
+        ‹ Previous
+      </button>
+      <button type="button" className="m-tap m-outline" disabled={!canStep} aria-label="Next thread" title="Next open thread" onClick={() => onStep('next')}>
+        Next ›
+      </button>
+    </div>
+  );
+}
+
+function ThreadList({ threads, onOpen, canStep, onStep }: { threads: ThreadItem[]; onOpen(key: string): void; canStep: boolean; onStep(direction: Step): void }) {
   const { ctx } = useCommandHost();
   return (
     <>
       <button type="button" className="m-tap m-tap-primary m-block" disabled={!ctx.canAddComment} onClick={() => ctx.addComment()}>
         Add comment
       </button>
+      <StepBar canStep={canStep} onStep={onStep} />
       {threads.length === 0 ? (
         <p className="m-comments-empty">No comments yet.</p>
       ) : (
@@ -158,7 +175,11 @@ function SingleThread({
   onDelete,
   editing,
   setEditing,
+  canStep,
+  onStep,
 }: {
+  canStep: boolean;
+  onStep(direction: Step): void;
   editing: boolean;
   setEditing(editing: boolean): void;
   item: ThreadItem;
@@ -171,6 +192,7 @@ function SingleThread({
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="m-thread">
+      <StepBar canStep={canStep} onStep={onStep} />
       <div className="m-thread-meta">
         <Badge status={thread.status} />
         <span>{thread.messages[0] ? relativeTime(thread.messages[0].timestamp) : ''}</span>
@@ -240,6 +262,11 @@ export function CommentsSheet() {
   const [editing, setEditing] = useState(false);
   // Another thread (or the list) is never shown mid-edit.
   useEffect(() => setEditing(false), [selectedKey, draft]);
+  const canStep = useMemo(() => open && openThreadsByMarker(text).length > 0, [open, text]);
+  const step = (direction: Step) => {
+    const key = stepThreadKey(text, selectedKey, direction);
+    if (key !== null) openThread(key);
+  };
   const selected = selectedKey === null ? undefined : threads.find((t) => t.key === selectedKey);
   const inThread = draft === null && selected !== undefined;
 
@@ -291,6 +318,8 @@ export function CommentsSheet() {
         <SingleThread
           item={selected}
           editing={editing}
+          canStep={canStep}
+          onStep={step}
           setEditing={setEditing}
           onReply={(body) => body.trim() !== '' && edit((i) => replyText(text, i, author, body))}
           onSetStatus={(status) => edit((i) => statusText(text, i, status))}
@@ -300,7 +329,7 @@ export function CommentsSheet() {
           }}
         />
       ) : (
-        <ThreadList threads={threads} onOpen={openThread} />
+        <ThreadList threads={threads} onOpen={openThread} canStep={canStep} onStep={step} />
       )}
     </BottomSheet>
   );

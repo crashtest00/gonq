@@ -1,9 +1,9 @@
 /**
- * The comments sidebar: the thread list, one thread with reply/resolve/edit/delete, and the new-thread draft.
+ * The comments sidebar: the thread list, Previous/Next thread buttons, one thread with reply/resolve/edit/delete, and the new-thread draft.
  * It only reports intents; App.tsx writes the document.
  */
 import { useState } from 'react';
-import { Pencil, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,16 +32,38 @@ function Anchor({ text }: { text: string }) {
   return <blockquote className="m-0 border-l-2 border-accent pl-2 text-[12.5px] italic text-muted-foreground">{text}</blockquote>;
 }
 
+type Step = 'next' | 'previous';
+
+/** Previous/Next thread buttons: always rendered, disabled when no thread is open. */
+function StepBar({ canStep, onStep }: { canStep: boolean; onStep: (direction: Step) => void }) {
+  const cls =
+    'flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-control border border-solid border-border bg-transparent px-2 py-1.5 font-sans text-[12.5px] font-semibold text-foreground disabled:cursor-default disabled:opacity-50';
+  return (
+    <div className="flex gap-2 px-4 pb-3">
+      <button type="button" disabled={!canStep} onClick={() => onStep('previous')} title="Previous open thread" aria-label="Previous thread" className={cls}>
+        <ChevronLeft size={14} aria-hidden /> Previous
+      </button>
+      <button type="button" disabled={!canStep} onClick={() => onStep('next')} title="Next open thread" aria-label="Next thread" className={cls}>
+        Next <ChevronRight size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 function ThreadList({
   threads,
   onOpen,
   onAdd,
   canAdd,
+  canStep,
+  onStep,
 }: {
   threads: ThreadItem[];
   onOpen: (key: string) => void;
   onAdd: () => void;
   canAdd: boolean;
+  canStep: boolean;
+  onStep: (direction: Step) => void;
 }) {
   return (
     <>
@@ -56,6 +78,7 @@ function ThreadList({
           Add comment
         </button>
       </div>
+      <StepBar canStep={canStep} onStep={onStep} />
       {threads.length === 0 ? (
         <p className="m-0 px-4 text-[13px] text-muted-foreground">No comments yet.</p>
       ) : (
@@ -200,8 +223,12 @@ function SingleThread({
   onSetStatus,
   onEdit,
   onDelete,
+  canStep,
+  onStep,
 }: {
   item: ThreadItem;
+  canStep: boolean;
+  onStep: (direction: Step) => void;
   onClose: () => void;
   onReply: (body: string) => void;
   onSetStatus: (status: 'open' | 'resolved') => void;
@@ -213,6 +240,9 @@ function SingleThread({
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex flex-col gap-3 p-4">
+      <div className="-mx-4 -mb-3">
+        <StepBar canStep={canStep} onStep={onStep} />
+      </div>
       <div className="flex items-center gap-2">
         <Badge status={thread.status} />
         <span className="text-[11px] text-muted-foreground">{thread.messages[0] ? relativeTime(thread.messages[0].timestamp) : ''}</span>
@@ -328,7 +358,13 @@ export function CommentsSidebar({
   onSetStatus,
   onEdit,
   onDelete,
+  canStep = false,
+  onStep,
 }: {
+  /** True when at least one open thread has a marker; Previous/Next are disabled otherwise. */
+  canStep?: boolean;
+  /** Opens the previous/next open thread (in marker order) from the shown one; App owns the order and the reveal. */
+  onStep?: (direction: 'next' | 'previous') => void;
   threads: ThreadItem[];
   selectedKey: string | null;
   onOpen: (key: string) => void;
@@ -362,9 +398,11 @@ export function CommentsSidebar({
             onSetStatus={(st) => onSetStatus?.(selected.key, st)}
             onEdit={(b) => onEdit?.(selected.key, b)}
             onDelete={() => onDelete?.(selected.key)}
+            canStep={canStep}
+            onStep={(d) => onStep?.(d)}
           />
         ) : (
-          <ThreadList threads={threads} onOpen={onOpen} onAdd={() => onAdd?.()} canAdd={canAdd} />
+          <ThreadList threads={threads} onOpen={onOpen} onAdd={() => onAdd?.()} canAdd={canAdd} canStep={canStep} onStep={(d) => onStep?.(d)} />
         )}
       </div>
     </aside>

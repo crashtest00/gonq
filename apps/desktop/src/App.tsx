@@ -37,7 +37,7 @@ import { CommentsSidebar } from './components/CommentsSidebar';
 import { isSshPath, remoteAccount, setConnectHandler } from '@gonq/editor/platform/remote';
 import { parseGithubPath, signOut as githubSignOut, type GithubDocument } from '@gonq/editor/platform/github';
 import { assertConnectAvailable } from '@gonq/editor/platform/connect';
-import { listThreads, threadKey } from '@gonq/editor/model/threads';
+import { listThreads, openThreadsByMarker, stepThreadKey, threadKey } from '@gonq/editor/model/threads';
 import { isCommentableAt, selectionRange, type ThreadTarget } from '@gonq/editor/model/newThread';
 import { parseCommentMarkers, deleteThread, editThreadMessage, normalizeAnchor } from '@gonq/editor/comment-threads';
 import { replyText, statusText } from '@gonq/editor/controllers/threadEdits';
@@ -120,6 +120,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [theme, setThemeChoice] = useTheme(useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []));
   // Dialogs are opened through openDialog and shown by <DialogHost/>; see dialogs/dialogs.tsx.
   const threads = useMemo(() => (meta === null ? [] : listThreads(text)), [meta, text]);
+  const canStepThreads = useMemo(() => meta !== null && openThreadsByMarker(text).length > 0, [meta, text]);
   const outline = useMemo(() => (outlineOpen && meta !== null ? outlineOf(text) : []), [outlineOpen, meta, text]);
 
   useEffect(() => {
@@ -665,6 +666,13 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
               openThread(key);
             }}
             onClose={() => setSelectedKey(null)}
+            canStep={canStepThreads}
+            onStep={(direction) => {
+              const key = stepThreadKey(textRef.current, selectedKey, direction);
+              if (key === null) return;
+              setDraft(null);
+              openThread(key);
+            }}
             draft={draft === null ? null : { anchor: draft.anchor }}
             canAdd={meta !== null && readOnlyPull === null && (liveSelection !== null || canAddAtCursor)}
             onAdd={addComment}
