@@ -68,7 +68,8 @@ test('the sheet does not cover the anchor, including with a keyboard-sized viewp
   await expect.poll(async () => {
     const marker = (await page.locator('.cm-thread-marker').boundingBox())!;
     const sheet = (await page.getByRole('dialog', { name: 'Comments' }).boundingBox())!;
-    return marker.y + marker.height <= sheet.y + 1 && marker.y >= 0;
+    // Settled = the sheet sits inside the shrunken viewport and the marker is above it; checking only the marker could pass on the frame before the shell has followed the viewport.
+    return sheet.y + sheet.height <= page.viewportSize()!.height + 1 && marker.y + marker.height <= sheet.y + 1 && marker.y >= 0;
   }).toBe(true);
   await expectAnchorClear(page);
 });
