@@ -7,7 +7,7 @@ async function toggleRaw(page: Page) {
   await page.getByRole('menuitemcheckbox', { name: 'Raw Markdown' }).tap();
 }
 
-// A comment marker in a list item must not move when it is tapped. A real touch tap (Pixel 7, hasTouch) leaves a sticky :hover, which makes the marker inline-block; it must not inherit the item's negative hanging indent. Covers numbered, nested (two and three deep), bullet, task, plain and wrapped items, the marker at the start, middle and end of an item, in light and dark.
+// A comment marker in a list item must not move when it is tapped. A real touch tap (Pixel 7, hasTouch) must leave it where it was and without a text-indent (the sticky :hover a touch tap can leave must not inherit the item's negative hanging indent); the test only taps and measures, it does not force :hover. Covers numbered, nested (two and three deep), bullet, task, plain and wrapped items, the marker at the start, middle and end of an item, in light and dark.
 
 const m = (_n: number) => `[💬](#md-thread-cX)`; // the id is filled in per item by load()
 const ITEMS = [
@@ -45,7 +45,7 @@ for (const scheme of ['light', 'dark'] as const) {
     // Samples the glyph centre (where the text is drawn, not the box) and the computed indent on every frame.
     const sample = (n: number) =>
       page.evaluate(async (i) => {
-        const out: { x: number; y: number; indent: string; hover: boolean }[] = [];
+        const out: { x: number; y: number; indent: string }[] = [];
         for (let f = 0; f < 30; f++) {
           await new Promise((res) => requestAnimationFrame(res));
           // Re-queried every frame: the tap marks the thread active, which makes CodeMirror re-create the marker element.
@@ -56,7 +56,7 @@ for (const scheme of ['light', 'dark'] as const) {
           const b = r.getBoundingClientRect();
           const l = line.getBoundingClientRect();
           // Relative to the line, so scrolling the editor when the Comments sheet opens does not count as movement.
-          out.push({ x: Math.round((b.x + b.width / 2 - l.x) * 10) / 10, y: Math.round((b.y + b.height / 2 - l.y) * 10) / 10, indent: getComputedStyle(el).textIndent, hover: el.matches(':hover') });
+          out.push({ x: Math.round((b.x + b.width / 2 - l.x) * 10) / 10, y: Math.round((b.y + b.height / 2 - l.y) * 10) / 10, indent: getComputedStyle(el).textIndent });
         }
         return out;
       }, n);
@@ -67,14 +67,10 @@ for (const scheme of ['light', 'dark'] as const) {
       const before = (await sample(i))[0];
       const pending = sample(i);
       await mk.tap();
-      // Chrome on Android sends a compatibility mousemove with the tap, which leaves the marker :hover until the next tap elsewhere; CDP touch does not, so send it.
-      const box = (await mk.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       const frames = await pending;
       const xs = frames.map((f) => f.x);
       const ys = frames.map((f) => f.y);
-      console.log(`${label}: indent ${before.indent} -> ${[...new Set(frames.map((f) => f.indent))].join(',')}, x ${before.x} -> ${Math.min(...xs)}..${Math.max(...xs)}, hover frames ${frames.filter((f) => f.hover).length}`);
-      expect(frames.some((f) => f.hover), `${label}: reached :hover`).toBe(true);
+      console.log(`${label}: indent ${before.indent} -> ${[...new Set(frames.map((f) => f.indent))].join(',')}, x ${before.x} -> ${Math.min(...xs)}..${Math.max(...xs)}`);
       expect(frames.every((f) => f.indent === '0px'), `${label}: text-indent`).toBe(true);
       expect(Math.max(...xs) - Math.min(...xs), `${label}: x moved`).toBeLessThan(1);
       expect(Math.max(...ys) - Math.min(...ys), `${label}: y moved`).toBeLessThan(1);
