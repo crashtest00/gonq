@@ -39,8 +39,8 @@ import { parseGithubPath, signOut as githubSignOut, type GithubDocument } from '
 import { assertConnectAvailable } from '@gonq/editor/platform/connect';
 import { listThreads, openThreadsByMarker, stepThreadKey, threadKey } from '@gonq/editor/model/threads';
 import { isCommentableAt, selectionRange, type ThreadTarget } from '@gonq/editor/model/newThread';
-import { parseCommentMarkers, deleteThread, editThreadMessage, normalizeAnchor } from '@gonq/editor/comment-threads';
-import { replyText, statusText } from '@gonq/editor/controllers/threadEdits';
+import { parseCommentMarkers, deleteThread, normalizeAnchor } from '@gonq/editor/comment-threads';
+import { editText, replyText, statusText } from '@gonq/editor/controllers/threadEdits';
 import { RawSwitch } from './components/RawSwitch';
 import { MarkdownEditor, type EditorHandle, type EditorSelection } from '@gonq/editor/editor/MarkdownEditor';
 import { type DocumentMeta } from '@gonq/editor/document/useDocument';
@@ -232,12 +232,12 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   );
 
   const edit = useCallback(
-    (key: string, body: string) => {
+    (key: string, messageIndex: number, body: string) => {
       const item = threads.find((t) => t.key === key);
       if (item === undefined || body.trim() === '') return;
       try {
         const ref = { id: item.thread.id, ordinal: item.ordinal };
-        editor.current?.setText(editThreadMessage(text, ref, body.trim()), ref);
+        editor.current?.setText(editText(text, item, messageIndex, body), ref);
         setError(null);
       } catch (e) {
         failed(e);
@@ -681,6 +681,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
             onReply={reply}
             onSetStatus={setStatus}
             onEdit={edit}
+            authorName={authorName}
             onDelete={remove}
           />
           </ResizablePane>

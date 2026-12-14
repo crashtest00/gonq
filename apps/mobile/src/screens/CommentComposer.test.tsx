@@ -77,7 +77,7 @@ it('editing a thread has no header Close, Back cancels the edit only, and header
   await user.click(within(sheet()).getByRole('button', { name: /First\?/ }));
   expect(closeButton()).toBeNull();
   expect(within(sheet()).getByRole('button', { name: 'Back' })).toBeInTheDocument();
-  await user.click(within(sheet()).getByRole('button', { name: 'Edit thread' }));
+  await user.click(within(sheet()).getByRole('button', { name: 'Edit message 1' }));
   await screen.findByRole('textbox', { name: 'Edit comment' });
   expect(closeButton()).toBeNull();
   expect(within(sheet()).queryByRole('button', { name: 'Back' })).toBeNull();
