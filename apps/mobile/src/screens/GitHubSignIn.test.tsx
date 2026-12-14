@@ -99,7 +99,7 @@ it('starting: shows "Asking GitHub for a code…" with Cancel', async () => {
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
 });
 
-it('waiting: code, address text, copy first then open, each one tap, with Copied feedback', async () => {
+it('waiting: code, address text, copy code, open, link under Open, with Copied feedback', async () => {
   const { user } = await toCode();
   expect(screen.getByText('Enter this code on GitHub:')).toBeInTheDocument();
   expect(screen.getByLabelText('User code')).toHaveTextContent('WDJB-MJHT');
@@ -109,14 +109,16 @@ it('waiting: code, address text, copy first then open, each one tap, with Copied
   await user.click(screen.getByRole('button', { name: 'Copy code' }));
   expect(copyText).toHaveBeenCalledWith('WDJB-MJHT');
   expect(await screen.findByText('Copied')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Copy address' }));
-  expect(copyText).toHaveBeenCalledWith('https://github.com/login/device');
+  expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
   expect(openExternal).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Open github.com/login/device' }));
   expect(openExternal).toHaveBeenCalledTimes(1);
   expect(openExternal).toHaveBeenCalledWith('https://github.com/login/device');
   const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
   expect(names.indexOf('Copy code')).toBeLessThan(names.indexOf('Open github.com/login/device'));
+  const open = screen.getByRole('button', { name: 'Open github.com/login/device' });
+  const link = screen.getByRole('link', { name: 'https://github.com/login/device' });
+  expect(open.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('shows Copy failed when the clipboard rejects', async () => {
@@ -131,7 +133,7 @@ it('shows the open-failure alert when the browser cannot be opened', async () =>
   const { user } = await toCode();
   await user.click(screen.getByRole('button', { name: 'Open github.com/login/device' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Could not open the browser (no browser). Open the address above yourself and type the code.',
+    'Could not open the browser (no browser). Open the address below yourself and type the code.',
   );
 });
 
