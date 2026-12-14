@@ -336,7 +336,7 @@ export function OpenPrDialog({
 
 const listClass = 'm-0 max-h-[320px] list-none overflow-y-auto rounded-control border border-border p-0';
 const rowClass = (on: boolean) =>
-  `flex w-full min-w-0 items-center gap-2 border-0 px-2 py-1 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring ${on ? 'bg-accent text-accent-foreground' : 'bg-transparent text-foreground hover:bg-muted'}`;
+  `flex w-full min-w-0 items-center gap-2 border-0 px-2 py-1 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring ${on ? 'bg-row-selected text-row-selected-foreground' : 'bg-transparent text-foreground hover:bg-row-hover'}`;
 
 function SourcePane({ sources, source, onChoose }: { sources: Load<Sources>; source: string | null; onChoose: (b: string) => void }) {
   return (

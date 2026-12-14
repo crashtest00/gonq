@@ -8,7 +8,7 @@ import { listRepos, toGitHubError, type RepoSummary } from '@gonq/editor/platfor
 
 const button =
   'h-8 rounded-control border px-3 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const badge = 'shrink-0 rounded-control border border-border px-1.5 text-[11px] text-muted-foreground';
+const badge = 'shrink-0 rounded-control border border-border px-1.5 text-[11px] text-foreground';
 
 export interface RepoChoice {
   owner: string;
@@ -113,7 +113,7 @@ export function RepoPickerDialog({
               <button
                 type="button"
                 onClick={() => onChoose({ owner: r.owner, repo: r.name, defaultBranch: r.defaultBranch })}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-foreground outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="min-w-0 flex-1 truncate">{r.fullName}</span>
                 {r.private && <span className={badge}>private</span>}
