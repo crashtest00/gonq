@@ -68,7 +68,7 @@ async function choose(user: User, d: HTMLElement, source: string, target?: strin
 }
 
 describe('File > Open PR… while signed out', () => {
-  it('signs in inside Settings first, then opens the dialog; cancelling opens nothing', async () => {
+  it('signs in in the sign-in dialog first, then opens the dialog; cancelling opens nothing', async () => {
     const { user } = renderApp();
     await openRepo(user);
     let signedIn = false;
@@ -79,15 +79,15 @@ describe('File > Open PR… while signed out', () => {
       return { signed_in: true, login: 'octo', storage: 'keychain' };
     };
     await menu(user, 'GitHub', 'Open PR…');
-    let settings = await screen.findByRole('dialog', { name: 'Settings' });
+    let settings = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
     await user.click(within(settings).getAllByRole('button', { name: 'Cancel' })[0]);
     expect(screen.queryByRole('dialog')).toBeNull();
     await menu(user, 'GitHub', 'Open PR…');
-    settings = await screen.findByRole('dialog', { name: 'Settings' });
+    settings = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
     await user.click(await within(settings).findByRole('button', { name: 'Start' }));
     await user.click(await within(settings).findByRole('button', { name: 'Done' }));
     expect(await screen.findByRole('dialog', { name: 'Open pull request' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Sign in to GitHub' })).toBeNull();
   });
 });
 

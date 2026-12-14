@@ -1,7 +1,8 @@
 /**
  * The GitHub menu (Sign In, Sign Out, Open Repo…, Commit…, Open PR…), registered with the command registry as a side effect of
- * being imported (see commands/index.ts). Sign In and Sign Out are greyed by the last known sign-in state; Open Repo… and
- * Open PR… sign in on their own when needed.
+ * being imported (see commands/index.ts). Sign In and Sign Out are greyed by the last known sign-in state (Settings > GitHub shows one
+ * Sign In / Sign Out button instead); Sign In opens the app's own sign-in dialog, the one Open Repo… and Open PR… open on
+ * their own when signed out, and Open Repo… then continues to the picker only if the sign-in succeeded.
  */
 import { defineCommand, defineMenu } from '../../commands/registry';
 

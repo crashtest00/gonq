@@ -16,25 +16,30 @@ import { OpenPrDialog, type OpenedPr } from '../components/OpenPrDialog';
 import type { RepoRef } from '@gonq/editor/features/github/openPr';
 import type { SessionBranch } from '@gonq/editor/features/github/sessionBranches';
 import { SettingsDialog } from '../components/SettingsDialog';
+import { SignInDialog } from '../components/SignInDialog';
 import { RepoPickerDialog, type RepoChoice } from '../components/RepoPickerDialog';
 import { ReloadDialog } from '../components/ReloadDialog';
 import { UnsavedChangesDialog, type UnsavedChoice } from '../components/UnsavedChangesDialog';
 import { registerDialog, type DialogClose } from '@gonq/editor/dialogs/DialogHost';
 
-/** Resolves true when the user is signed in to GitHub on the way out (Open Repo / Open PR wait on it). */
+/** How Settings closed: `signIn` is the author name typed so far when Sign In was pressed (App opens the sign-in dialog, then Settings again), null otherwise. */
+export type SettingsResult = { signIn: string | null };
+
 export const settingsDialog = registerDialog(
   'settings',
   ({
     authorName,
     onSave,
-    startSignIn,
     onSignOut,
     close,
-  }: { authorName: string; onSave: (name: string) => Promise<void>; startSignIn?: boolean; onSignOut: () => Promise<void> } & DialogClose<boolean>) => (
-    <SettingsDialog authorName={authorName} onSave={onSave} startSignIn={startSignIn} onSignOut={onSignOut} onClose={close} />
+  }: { authorName: string; onSave: (name: string) => Promise<void>; onSignOut: () => Promise<void> } & DialogClose<SettingsResult>) => (
+    <SettingsDialog authorName={authorName} onSave={onSave} onSignIn={(draftName) => close({ signIn: draftName })} onSignOut={onSignOut} onClose={() => close({ signIn: null })} />
   ),
-  false,
+  { signIn: null } as SettingsResult,
 );
+
+/** The GitHub device-flow sign-in in its own dialog; resolves true when the user is signed in on the way out (Open Repo / Open PR wait on it). */
+export const signInDialog = registerDialog('sign-in', ({ close }: DialogClose<boolean>) => <SignInDialog onClose={close} />, false);
 
 export const agentSkillDialog = registerDialog(
   'agent-skill',

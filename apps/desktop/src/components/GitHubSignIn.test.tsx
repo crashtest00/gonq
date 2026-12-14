@@ -1,10 +1,10 @@
-/** Settings > GitHub (Sign In / Sign Out) and the device-flow panel inside it: code display, browser opening, approval, session-only note, cancel, and the end-to-end sign-in through Settings. */
+/** The device-flow panel (code display, browser opening, approval, session-only note, cancel) and the sign-in dialog it lives in, reached from Settings > GitHub > Sign In and from ensureSignedIn. */
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from '../App';
 import { GitHubSignInPanel } from './GitHubSignInPanel';
-import { ensureSignedIn, type GitHubStatus } from '@gonq/editor/platform/github';
+import { ensureSignedIn, signInStatus, type GitHubStatus } from '@gonq/editor/platform/github';
 
 vi.mock('@gonq/editor/platform/lifecycle', () => ({ guardClose: () => () => {} }));
 const invoke = vi.fn();
@@ -171,7 +171,7 @@ it('the File menu does not list the GitHub items (they are in the GitHub menu)',
   expect(screen.queryByRole('menuitem', { name: /Sign (in|out)|Open Repo|Open PR|Commit/ })).toBeNull();
 });
 
-it('Settings > Sign In runs the device flow inside Settings and ends signed in with a Sign Out', async () => {
+it('Settings > Sign In runs the device flow in its own dialog and ends signed in with a Sign Out', async () => {
   let signedIn = false;
   handlers.github_status = () => (signedIn ? approved : out);
   handlers.github_poll = async () => {
@@ -183,15 +183,19 @@ it('Settings > Sign In runs the device flow inside Settings and ends signed in w
   const settings = await openSettings(user);
   expect(await within(settings).findByText('Not signed in.')).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'Sign In' }));
-  expect(screen.getAllByRole('dialog')).toHaveLength(1);
-  await user.click(await within(settings).findByRole('button', { name: 'Start' }));
-  expect(await within(settings).findByText(/Approved/)).toBeInTheDocument();
-  await user.click(within(settings).getByRole('button', { name: 'Done' }));
-  expect(await within(settings).findByText('Signed in as octo.')).toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: 'Settings' })).toBe(settings);
+  const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+  expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  expect(within(dialog).queryByLabelText('Author name')).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+  await user.click(await within(dialog).findByRole('button', { name: 'Start' }));
+  expect(await within(dialog).findByText(/Approved/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog', { name: /GitHub/ })).toBeNull();
+  const back = await screen.findByRole('dialog', { name: 'Settings' });
+  expect(await within(back).findByText('Signed in as octo.')).toBeInTheDocument();
   signedIn = false;
-  await user.click(within(settings).getByRole('button', { name: 'Sign Out' }));
-  expect(await within(settings).findByText('Not signed in.')).toBeInTheDocument();
+  await user.click(within(back).getByRole('button', { name: 'Sign Out' }));
+  expect(await within(back).findByText('Not signed in.')).toBeInTheDocument();
   expect(calls('github_sign_out')).toBe(1);
 });
 
@@ -205,30 +209,83 @@ it('Settings shows the login and Sign Out deletes the token', async () => {
   await user.click(within(settings).getByRole('button', { name: 'Sign Out' }));
   await waitFor(() => expect(calls('github_sign_out')).toBe(1));
   expect(await within(settings).findByText('Not signed in.')).toBeInTheDocument();
-  expect(within(settings).getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+  expect(within(settings).getByRole('button', { name: 'Sign In' })).toBeEnabled();
+  expect(within(settings).queryByRole('button', { name: 'Sign Out' })).toBeNull();
 });
 
-it('on the web Settings says it needs the desktop app and Sign In shows the error in Settings', async () => {
+it('on the web Settings says it needs the desktop app and Sign In shows the error in the sign-in dialog', async () => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   render(<App />);
   const user = userEvent.setup();
   const settings = await openSettings(user);
   expect(await within(settings).findByText('GitHub sign-in needs the Gonq desktop app.')).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'Sign In' }));
-  await user.click(await within(settings).findByRole('button', { name: 'Start' }));
-  expect(await within(settings).findByRole('alert')).toHaveTextContent('Signing in to GitHub needs the Gonq desktop app');
+  const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+  await user.click(await within(dialog).findByRole('button', { name: 'Start' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Signing in to GitHub needs the Gonq desktop app');
 });
 
-it('ensureSignedIn opens Settings already signing in and returns once it closes', async () => {
+it('Settings > GitHub shows the status line and one enabled Sign In when signed out', async () => {
+  render(<App />);
+  const settings = await openSettings(userEvent.setup());
+  expect(await within(settings).findByText('Not signed in.')).toBeInTheDocument();
+  expect(within(settings).getAllByRole('button', { name: /^Sign (In|Out)$/ })).toHaveLength(1);
+  expect(within(settings).getByRole('button', { name: 'Sign In' })).toBeEnabled();
+});
+
+it('Settings > GitHub shows the status line and one Sign Out when signed in', async () => {
+  handlers.github_status = () => approved;
+  render(<App />);
+  const settings = await openSettings(userEvent.setup());
+  expect(await within(settings).findByText('Signed in as octo.')).toBeInTheDocument();
+  expect(within(settings).getAllByRole('button', { name: /^Sign (In|Out)$/ })).toHaveLength(1);
+  expect(within(settings).getByRole('button', { name: 'Sign Out' })).toBeEnabled();
+});
+
+it('Settings shows signed out when the sign-in is revoked while it is open', async () => {
+  handlers.github_status = () => approved;
+  render(<App />);
+  const settings = await openSettings(userEvent.setup());
+  expect(await within(settings).findByText('Signed in as octo.')).toBeInTheDocument();
+  handlers.github_status = () => out;
+  await act(async () => {
+    await signInStatus();
+  });
+  expect(await within(settings).findByText('Not signed in.')).toBeInTheDocument();
+  expect(within(settings).getByRole('button', { name: 'Sign In' })).toBeEnabled();
+});
+
+it('closing the sign-in dialog while waiting stops polling for the code (the panel unmounts)', async () => {
+  const poll = deferredPoll();
+  render(<App />);
+  const user = userEvent.setup();
+  const settings = await openSettings(user);
+  await user.click(await within(settings).findByRole('button', { name: 'Sign In' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+  await user.click(await within(dialog).findByRole('button', { name: 'Start' }));
+  await within(dialog).findByText('ABCD-1234');
+  within(dialog).getByRole('button', { name: 'Cancel' }).focus();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Sign in to GitHub' })).toBeNull();
+  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  await act(async () => poll.resolve(approved));
+  expect(screen.queryByText(/Approved/)).toBeNull();
+});
+
+it('ensureSignedIn opens the sign-in dialog and returns once it closes; asking again while open does not stack a second', async () => {
   render(<App />);
   const user = userEvent.setup();
   let done: boolean | null = null;
   const pending = ensureSignedIn().then((v) => (done = v));
-  const settings = await screen.findByRole('dialog', { name: 'Settings' });
-  expect(await within(settings).findByRole('button', { name: 'Start' })).toBeInTheDocument();
+  const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+  expect(await within(dialog).findByRole('button', { name: 'Start' })).toBeInTheDocument();
   expect(done).toBeNull();
-  await user.click(within(settings).getAllByRole('button', { name: 'Cancel' })[0]);
-  await pending;
+  let second: boolean | null = null;
+  const again = ensureSignedIn().then((v) => (second = v));
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  await user.click(within(dialog).getAllByRole('button', { name: 'Cancel' })[0]);
+  await Promise.all([pending, again]);
   expect(done).toBe(false);
+  expect(second).toBe(false);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
