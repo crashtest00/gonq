@@ -8,6 +8,10 @@
  * buried in a fence is still *found* -- the document silently acquires a thread
  * anchor that renders as source text.
  *
+ * A marker may sit inside an ATX or setext heading (it is kept off the `#`
+ * opener and the closing hashes, and a caret on a setext underline moves to the
+ * end of the heading text), so a heading keeps its level.
+ *
  * These helpers take a desired offset and return the nearest safe one, moving
  * forward to the end of any construct the offset landed inside.
  *
@@ -159,14 +163,88 @@ export function unsafeRanges (doc: string): DocumentRange[] {
   ]
 }
 
+const CONTAINER = /^(?:[ \t]{0,3}>[ \t]?|[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t]{0,3}/
+const SETEXT_UNDERLINE = /^[ \t]{0,3}(=+|-{2,})[ \t]*$/
+const THEMATIC_BREAK = /^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$/
+
+interface Line { from: number, to: number, text: string }
+
+/** The line holding `position` (without its newline or CR). */
+function lineAt (doc: string, position: number): Line {
+  const from = doc.lastIndexOf('\n', position - 1) + 1
+  const nl = doc.indexOf('\n', position)
+  let to = nl < 0 ? doc.length : nl
+  if (to > from && doc[to - 1] === '\r') to--
+  return { from, to, text: doc.slice(from, to) }
+}
+
+/** The container prefix (quote and list markers) of a line, so `> ## Title` and `- ## Title` read as headings. */
+function inner (line: Line): { text: string, offset: number } {
+  const offset = CONTAINER.exec(line.text)?.[0].length ?? 0
+  return { text: line.text.slice(offset), offset }
+}
+
+/** An ATX heading line: where its text starts and ends (closing hashes excluded) and where its opening hashes end. */
+function atxHeading (line: Line): { start: number, end: number, opener: number } | null {
+  const { text, offset } = inner(line)
+  const hashes = /^#{1,6}(?=[ \t]|$)/.exec(text)
+  if (hashes === null) return null
+  const opener = hashes[0].length
+  const after = text.slice(opener)
+  let body = after.replace(/[ \t]+$/, '')
+  const closing = /(^|[ \t])#+$/.exec(body)
+  if (closing !== null) body = body.slice(0, closing.index).replace(/[ \t]+$/, '')
+  const lead = after.length - after.trimStart().length
+  const base = line.from + offset
+  if (body.length <= lead) return { start: base + opener, end: base + opener, opener: base + opener }
+  return { start: base + opener + lead, end: base + opener + body.length, opener: base + opener }
+}
+
+/** Whether `line` is plain paragraph text a setext underline could follow. */
+function isSetextText (line: Line): boolean {
+  const { text } = inner(line)
+  return text.trim() !== '' && !/^#{1,6}(\s|$)/.test(text.trim()) && !THEMATIC_BREAK.test(text) && !SETEXT_UNDERLINE.test(text)
+}
+
+/** For a caret on a setext underline: the end of the heading text line above it, else null. */
+function setextTextEnd (doc: string, position: number): number | null {
+  const line = lineAt(doc, position)
+  if (!SETEXT_UNDERLINE.test(inner(line).text) || line.from === 0) return null
+  const prev = lineAt(doc, line.from - 1)
+  if (!isSetextText(prev)) return null
+  // The block's first line may not be a thematic break (that is front matter, not a heading).
+  let first = prev
+  while (first.from > 0 && lineAt(doc, first.from - 1).text.trim() !== '') first = lineAt(doc, first.from - 1)
+  if (THEMATIC_BREAK.test(inner(first).text)) return null
+  return prev.from + prev.text.replace(/[ \t]+$/, '').length
+}
+
+/** Moves `position` off a heading's `#` opener, closing hashes and setext underline. */
+function headingPosition (doc: string, position: number): number {
+  const underline = setextTextEnd(doc, position)
+  if (underline !== null) return underline
+  const atx = atxHeading(lineAt(doc, position))
+  return atx === null ? position : Math.min(Math.max(position, atx.start), atx.end)
+}
+
+/**
+ * The text a marker needs in front of it at `position`: a space when it would sit right after the
+ * `#`s of an empty ATX heading (`#[💬]` is not a heading), else nothing.
+ */
+export function markerLeadIn (doc: string, position: number): string {
+  const atx = atxHeading(lineAt(doc, position))
+  return atx !== null && atx.start === atx.end && atx.opener === position ? ' ' : ''
+}
+
 /**
  * The nearest offset at or after `position` that does not fall inside a fenced
  * code block, HTML comment (including a thread block), code span, or link. Boundaries count as safe: an offset exactly
- * at the start or end of a construct is left alone.
+ * at the start or end of a construct is left alone. In a heading it is also kept inside the heading text.
  */
 export function safeMarkerPosition (doc: string, position: number): number {
   let target = Math.max(0, Math.min(position, doc.length))
   const ranges = unsafeRanges(doc)
+  if (!ranges.some(range => target > range.from && target < range.to)) target = headingPosition(doc, target)
 
   // Constructs can nest (a code span inside a link), so iterate to a fixed
   // point rather than assuming one hop is enough.

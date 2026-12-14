@@ -29,7 +29,7 @@ export function outlineOf(text: string): OutlineItem[] {
       const m = /^(?:ATX|Setext)Heading([1-6])$/.exec(n.name);
       if (!m) return;
       let src = text.slice(n.from, n.to);
-      if (n.name.startsWith('Setext')) src = src.slice(0, src.indexOf('\n'));
+      if (n.name.startsWith('Setext')) src = src.slice(0, src.lastIndexOf('\n'));
       else src = src.replace(/^#+[ \t]*/, '').replace(/[ \t]+#+[ \t]*$/, '');
       const label = plain(src);
       if (label !== '') items.push({ level: Number(m[1]) as 1 | 2, text: label, from: n.from });
