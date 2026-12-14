@@ -223,10 +223,9 @@ it('a revoked token closes the picker and says to sign in again', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('on the web the item is present and the desktop-app error reaches the banner', async () => {
+it('on the web the item is present and opens the sign-in dialog, as on desktop', async () => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   render(<App />);
   await openRepo(userEvent.setup());
-  expect(await screen.findByText('Signing in to GitHub needs the Gonq desktop app')).toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(await screen.findByRole('dialog', { name: 'Sign in to GitHub' })).toBeInTheDocument();
 });

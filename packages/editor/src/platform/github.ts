@@ -542,11 +542,17 @@ export function setSignInHandler(handler: SignInHandler | null): () => void {
 
 /**
  * Resolves true once signed in: at once when a token already exists, otherwise after the sign-in dialog
- * ran. Resolves false when the user closed the dialog without signing in. Throws a GitHubError when the
- * status cannot be read (on the web: unavailable_on_web).
+ * ran. Resolves false when the user closed the dialog without signing in. On the web the status cannot be read,
+ * so the dialog opens anyway (its Start reports unavailable_on_web). Throws a GitHubError when the
+ * status cannot be read for another reason, or no dialog is registered.
  */
 export async function ensureSignedIn(): Promise<boolean> {
-  if ((await signInStatus()).signed_in) return true;
+  try {
+    if ((await signInStatus()).signed_in) return true;
+  } catch (e) {
+    // The browser can't know the state: open the same dialog as desktop, whose Start reports the platform error.
+    if (!(e instanceof GitHubError && e.kind === 'unavailable_on_web')) throw e;
+  }
   if (signInHandler === null) throw new GitHubError('other', 'The GitHub sign-in is not available');
   return signInHandler();
 }

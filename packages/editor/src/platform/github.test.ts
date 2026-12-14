@@ -94,9 +94,18 @@ describe('ensureSignedIn', () => {
     await expect(ensureSignedIn()).resolves.toBe(false);
   });
 
-  it('throws on the web', async () => {
+  it('opens the dialog on the web, where the status cannot be read', async () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
-    await expect(ensureSignedIn()).rejects.toMatchObject({ kind: 'unavailable_on_web' });
+    const handler = vi.fn(async () => false);
+    setSignInHandler(handler);
+    await expect(ensureSignedIn()).resolves.toBe(false);
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it('throws on the web when no dialog is registered', async () => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    setSignInHandler(null);
+    await expect(ensureSignedIn()).rejects.toBeInstanceOf(GitHubError);
   });
 
   it('throws when no dialog is registered', async () => {
