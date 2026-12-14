@@ -1,7 +1,7 @@
 /** External links: REPO_URL and openExternal, which opens a URL in the default browser through the opener plugin (desktop). */
 import { isTauri } from './files';
 
-/** The one place the project repository URL is written down (the Tauri capability scopes to the same URL). */
+/** The one place the project repository URL is written down (also the About dialog link). */
 export const REPO_URL = 'https://github.com/crashtest00/gonq';
 
 /** True in the desktop app, where links go to the default browser through the opener plugin. */
