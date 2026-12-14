@@ -1,4 +1,4 @@
-/** openLink: Ctrl/Cmd+click on a link opens it in the default browser (desktop) or a new tab (web); a failed native open goes to the handler set with setLinkErrorHandler (the app's error banner). */
+/** openLink: Ctrl/Cmd+click on a link opens it in the default browser (desktop) or a new tab (web); a link that is not https, or a failed native open, goes to the handler set with setLinkErrorHandler (the app's error banner). */
 import { openExternal, opensExternallyNatively } from '../platform/external';
 
 let onLinkError: ((message: string) => void) | null = null;
@@ -13,6 +13,10 @@ export function setLinkErrorHandler(handler: (message: string) => void): () => v
 
 /** Ctrl/Cmd+click on a link: the default browser on desktop, a new tab on the web. */
 export function openLink(href: string): void {
+  if (!/^https:\/\//i.test(href)) {
+    onLinkError?.(`Could not open ${href}: only https links can be opened`);
+    return;
+  }
   if (opensExternallyNatively()) {
     openExternal(href).catch((e: unknown) => {
       const reason = e instanceof Error ? e.message : String(e);
