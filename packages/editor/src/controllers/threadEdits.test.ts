@@ -1,7 +1,7 @@
-/** Covers controllers/threadEdits: the shared Reply and Resolve/Reopen edits give byte-identical documents to the library calls the desktop sidebar made before they were shared, on the same inputs (open, resolved, duplicate ids, missing marker, a ✅ on an open thread). */
+/** Covers controllers/threadEdits: the shared Reply, Resolve/Reopen and per-message edit give byte-identical documents to the library calls the desktop sidebar made before they were shared, on the same inputs (open, resolved, duplicate ids, missing marker, a ✅ on an open thread). */
 import { appendToThread, setThreadStatus } from '../comment-threads';
 import { listThreads } from '../model/threads';
-import { replyText, statusText } from './threadEdits';
+import { editText, replyText, statusText } from './threadEdits';
 
 const A = 'c20260910143022a3f9c1';
 const blk = (id: string, status: string, body: string) => `<!--\n@thread ${id}\n@status ${status}\n\n[User | 2026-09-10T14:30:22+02:00]\n${body}\n-->`;
@@ -32,4 +32,18 @@ describe.each(Object.entries(DOCS))('%s', (_name, doc) => {
 test('Resolve then Reopen on a plain open thread returns the original bytes', () => {
   const item = listThreads(DOCS.open)[0];
   expect(statusText(statusText(DOCS.open, item, 'resolved'), item, 'open')).toBe(DOCS.open);
+});
+
+describe('editText with a message index', () => {
+  const B = 'c20260910143022a3f9c2';
+  const doc = `Para [💬](#md-thread-${B}) here.\n\n<!--\n@thread ${B}\n@status open\n\n[User | 2026-09-10T14:30:22+02:00]\nFirst?\n\n[bot | 2026-09-10T14:31:00+02:00]\nAnswer.\n-->\n`;
+  const item = listThreads(doc)[0];
+
+  test('replaces only the indexed message, keeping author, timestamp and the others', () => {
+    expect(editText(doc, item, 1, '  Better. \n')).toBe(doc.replace('Answer.', 'Better.'));
+    expect(editText(doc, item, 0, 'Why?')).toBe(doc.replace('First?', 'Why?'));
+  });
+  test('an index past the last message throws instead of corrupting the file', () => {
+    expect(() => editText(doc, item, 2, 'x')).toThrow(/no message 2/);
+  });
 });

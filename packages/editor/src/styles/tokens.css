@@ -19,6 +19,7 @@
 /* Where the primary colour is text or a stroke on the page (links, task check, focus outline) and what sits on an accent fill. */
 --primary-text:var(--primary);--primary-text-hover:var(--primary-hover);--on-accent:var(--accent-foreground);
 --selection:var(--accent);--selection-foreground:var(--accent-foreground);
+--row-hover:#EFE9D8;--row-selected:#CFE9F1;--row-selected-foreground:#14171F;
 --tab-shadow:rgba(20,23,31,.06);--scrim:rgba(20,23,31,.3);
 }
 :root{
@@ -78,6 +79,7 @@
 /* roles that differ from the light mapping (see :root) */
 --primary-text:#2FA079;--primary-text-hover:#F1EEE6;--on-accent:#14171F;
 --selection:rgba(164,221,237,.3);--selection-foreground:#F1EEE6;
+--row-hover:#2A3039;--row-selected:var(--accent);--row-selected-foreground:var(--on-accent);
 --tab-shadow:rgba(0,0,0,.35);
 color-scheme:dark;
 }

@@ -1,5 +1,5 @@
 /**
- * The document edits behind the comments panel's Reply, Resolve/Reopen, Edit thread and Delete thread, shared by the desktop sidebar (App.tsx) and the
+ * The document edits behind the comments panel's Reply, Resolve/Reopen, per-message Edit and Delete thread, shared by the desktop sidebar (App.tsx) and the
  * mobile Comments sheet so both produce the same bytes: replyText, statusText, editText and deleteText take the document text and a ThreadItem
  * (from model/threads) and return the new text via the comment-threads library, which throws on an ambiguous id.
  */
@@ -16,8 +16,9 @@ export const replyText = (text: string, item: ThreadItem, author: string, body: 
 export const statusText = (text: string, item: ThreadItem, status: CommentThreadStatus): string =>
   setThreadStatus(text, ref(item), status);
 
-/** `text` with the thread's first message replaced by `body` (trimmed). */
-export const editText = (text: string, item: ThreadItem, body: string): string => editThreadMessage(text, ref(item), body.trim());
+/** `text` with message `messageIndex` (0 = the first) replaced by `body` (trimmed); its author, timestamp and the other messages are untouched. */
+export const editText = (text: string, item: ThreadItem, messageIndex: number, body: string): string =>
+  editThreadMessage(text, ref(item), body.trim(), messageIndex);
 
 /** `text` with the thread's block and marker removed. */
 export const deleteText = (text: string, item: ThreadItem): string => deleteThread(text, ref(item));

@@ -1,6 +1,7 @@
 /**
  * useDocument: the open tabs (text as the editor holds it, the file as last read/saved, dirty, undo/redo
  * availability, raw mode, remote stat) and the active one. The editor keeps each tab's caret, scroll and history.
+ * `saved` records a write; `reloaded` records a re-read from the source (new text as a clean tab, refreshed stat / sha).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { OpenedDocument } from '../platform/files';
@@ -181,10 +182,10 @@ export function useDocument() {
     [patch],
   );
 
-  /** A tab's current name, path, dirty state and the text to write for it, read without waiting for a render. */
+  /** A tab's current name, path, dirty state and the text to write for it and the file as last read or saved, read without waiting for a render. */
   const peek = useCallback((id: number) => {
     const t = stateRef.current.tabs.find((x) => x.id === id);
-    return t ? { meta: t.meta, text: toFileText(t.text, t.original), dirty: isDirty(t) } : null;
+    return t ? { meta: t.meta, text: toFileText(t.text, t.original), original: t.original, dirty: isDirty(t) } : null;
   }, []);
   const peekTabs = useCallback(
     (): TabInfo[] => stateRef.current.tabs.map((t) => ({ id: t.id, name: t.meta.name, path: t.meta.path, dirty: isDirty(t), github: t.meta.github })),
@@ -195,6 +196,21 @@ export function useDocument() {
   /** Records that `savedText` (as written to disk) is now the file for tab `id`, under `next`. */
   const saved = useCallback(
     (id: number, next: DocumentMeta, savedText: string) => patch(id, (t) => ({ ...t, meta: next, original: savedText })),
+    [patch],
+  );
+
+  /**
+   * Tab `id` was read again from its source: `doc`'s text becomes both the text and the file as last read (so the tab
+   * is clean) and its stat / sha replace the stored ones, so the next save compares against what was just read.
+   */
+  const reloaded = useCallback(
+    (id: number, doc: OpenedDocument) =>
+      patch(id, (t) => ({
+        ...t,
+        meta: { ...t.meta, remote: doc.remote, local: doc.local, github: doc.github },
+        text: normalizeEol(doc.text),
+        original: doc.text,
+      })),
     [patch],
   );
 
@@ -225,7 +241,8 @@ export function useDocument() {
       peekTabs,
       dirtyIds,
       saved,
+      reloaded,
     }),
-    [meta, tabInfos, tabIds, state.activeId, active, open, openUntitled, close, closeSelectingNone, move, activate, findByPath, setRaw, edited, peek, peekTabs, dirtyIds, saved],
+    [meta, tabInfos, tabIds, state.activeId, active, open, openUntitled, close, closeSelectingNone, move, activate, findByPath, setRaw, edited, peek, peekTabs, dirtyIds, saved, reloaded],
   );
 }

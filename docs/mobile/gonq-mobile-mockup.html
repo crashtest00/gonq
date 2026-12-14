@@ -460,14 +460,13 @@ const signin=(title,inner)=>`${status}${nav(back(),'Settings','')}<div class="bo
 const idleBody=(problem='',again=false)=>`${problem?`<p class="err" role="alert" style="margin-bottom:12px">${problem}</p>`:''}<p class="note" style="font-size:14.5px;margin-bottom:18px">Gonq shows a code to type on github.com. Your password and token never pass through this window.</p><div class="col" style="display:flex;flex-direction:column;gap:8px">${btn('b-primary block',again?'Try again':'Start')}${btn('b-out block','Cancel')}</div>`;
 S.ghIdle=()=>signin('Sign in to GitHub',idleBody());
 S.ghStarting=()=>signin('Sign in to GitHub',`<p class="stline" role="status" style="padding:22px 0">${spin}Asking GitHub for a code…</p>${btn('b-out block','Cancel')}`);
-/* Copy buttons: visible text "Copy" / "Copied" / "Copy failed", accessible names "Copy code" / "Copy address" (GitHubSignInPanel.tsx:36-57, :197, :201). */
+/* Copy buttons: visible text "Copy" / "Copied" / "Copy failed", accessible names "Copy code" (GitHubSignInPanel.tsx:36-57, :197, :201). */
 const copyBtn=(label,state='')=>btn('b-out sm',state==='failed'?'Copy failed':state==='copied'?'Copied':'Copy',state==='copied'?'check':'copy').replace('<div class="btn b-out sm">',`<div class="btn b-out sm" aria-label="${label}">`);
 const waitBody=(copied=false,openFailed=false,copyFailed=false)=>`<p style="font-size:14.5px;margin-bottom:8px">Enter this code on GitHub:</p>
   <div class="codebox"><span class="code" aria-label="User code">WDJB-MJHT</span>${copyBtn('Copy code',copyFailed?'failed':copied?'copied':'')}</div>
-  <div class="addr"><span>https://github.com/login/device</span>${copyBtn('Copy address')}</div>
-  ${openFailed?`<p class="err" role="alert" style="margin-bottom:12px">Could not open the browser (No app can open this link). Open the address above yourself and type the code.</p>`:''}
+  ${openFailed?`<p class="err" role="alert" style="margin-bottom:12px">Could not open the browser (No app can open this link). Open the link below yourself and type the code.</p>`:''}
   <p class="stline" role="status" style="margin-bottom:16px">${spin}Waiting for approval on github.com…</p>
-  <div style="display:flex;flex-direction:column;gap:8px">${btn('b-primary block','Open github.com/login/device','ext')}${btn('b-out block','Cancel')}</div>`;
+  <div style="display:flex;flex-direction:column;gap:8px">${btn('b-primary block','Open github.com/login/device','ext')}<p style="font-size:13px;color:var(--muted-foreground);overflow-wrap:anywhere">or paste this link into your browser<br><a href="https://github.com/login/device">https://github.com/login/device</a></p>${btn('b-out block','Cancel')}</div>`;
 S.ghCode=()=>signin('Sign in to GitHub',waitBody());
 S.ghCodeFail=()=>signin('Sign in to GitHub',waitBody(true,true));
 S.ghIn=()=>signin('Signed in to GitHub',`<p role="status" style="font-size:14.5px;margin-bottom:18px">Approved. Signed in as okafor-r.</p>${btn('b-primary block','Done')}`);

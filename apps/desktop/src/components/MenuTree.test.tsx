@@ -56,10 +56,10 @@ async function readMenu(user: User, root: HTMLElement): Promise<Item[]> {
       // A disabled sub-menu (File > Open Recent without recents) does not open: shown, with nothing to read.
       out.push({ kind: 'submenu', ...base, items: [] });
     } else if (e.getAttribute('aria-haspopup') === 'menu') {
-      const before = menus().length;
+      // An earlier sub-menu of the same menu (File > Open Recent before Export…) may still be open: the trigger names its own.
       await user.click(e);
-      await waitFor(() => expect(menus().length).toBe(before + 1));
-      const sub = menus()[menus().length - 1];
+      await waitFor(() => expect(e.getAttribute('aria-expanded')).toBe('true'));
+      const sub = document.getElementById(e.getAttribute('aria-controls') ?? '') as HTMLElement;
       out.push({ kind: 'submenu', ...base, items: await readMenu(user, sub) });
     } else if (role === 'menuitemcheckbox') out.push({ kind: 'checkbox', ...base, checked: e.getAttribute('aria-checked') === 'true' });
     else if (role === 'menuitemradio') out.push({ kind: 'radio', ...base, checked: e.getAttribute('aria-checked') === 'true' });
@@ -80,7 +80,7 @@ async function readTree(user: User) {
       await user.click(t);
       await waitFor(() => expect(menus()).toHaveLength(1));
       entry.items = await readMenu(user, menus()[0]);
-      // A sub-menu is left open (each menu's is its last entry); Escape closes it first, then the menu.
+      // A sub-menu may be left open; Escape closes it first, then the menu.
       for (let i = 0; i < 2 && menus().length > 0; i++) await user.keyboard('{Escape}');
       await waitFor(() => expect(menus()).toHaveLength(0));
     }

@@ -207,8 +207,8 @@ it('cancelling the sign-in does not open the picker', async () => {
   render(<App />);
   const user = userEvent.setup();
   await openRepo(user);
-  const settings = await screen.findByRole('dialog', { name: 'Settings' });
-  await user.click(within(settings).getAllByRole('button', { name: 'Cancel' })[0]);
+  const signIn = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+  await user.click(within(signIn).getAllByRole('button', { name: 'Cancel' })[0]);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(calls('github_list_repos')).toHaveLength(0);
 });
@@ -223,10 +223,9 @@ it('a revoked token closes the picker and says to sign in again', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('on the web the item is present and the desktop-app error reaches the banner', async () => {
+it('on the web the item is present and opens the sign-in dialog, as on desktop', async () => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   render(<App />);
   await openRepo(userEvent.setup());
-  expect(await screen.findByText('Signing in to GitHub needs the Gonq desktop app')).toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(await screen.findByRole('dialog', { name: 'Sign in to GitHub' })).toBeInTheDocument();
 });

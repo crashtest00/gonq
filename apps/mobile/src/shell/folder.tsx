@@ -1,5 +1,5 @@
 /**
- * The mobile folder state (M-31): <FolderProvider/> holds the opened local folder (the navigator root, a local:// path),
+ * The mobile folder state (M-31): <FolderProvider/> holds the opened local folder (the navigator root, a local:// path; showFolder moves it when the navigator follows the active tab),
  * whether the Folder navigator sheet is open, and the Save as name prompt, and useFolder() hands them to screens.
  * openFolder() runs the system folder picker through the platform layer (cancel returns silently, a failure goes to the
  * error banner) and adds the folder to recents as local://; openFolderPath(recent) reopens one after checking the grant and
@@ -9,7 +9,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SavedDocument } from '@gonq/editor/platform/files';
-import { LocalFileError, checkLocalRoot, localPath, localTreeName, parseLocalPath, pickLocalFolder } from '@gonq/editor/platform/local';
+import { LocalFileError, checkLocalRoot, localFileName, localPath, localTreeName, parseLocalPath, pickLocalFolder } from '@gonq/editor/platform/local';
 import { SaveAsSheet, type SaveAsRequest } from '../screens/SaveAsSheet';
 import { useDocuments, useLocalSaveRef } from './documents';
 import { useNotices } from './notices';
@@ -24,6 +24,8 @@ export interface FolderState {
   closeSheet(): void;
   /** Open Folder…: the system picker; resolves when the folder is open or the user cancelled. */
   openFolder(): Promise<void>;
+  /** Makes `path` the navigator's folder without opening the sheet, the picker or recents: how the navigator follows the active tab. */
+  showFolder(path: string): void;
   /** Reopens a folder from the recent list. */
   openFolderPath(path: string): Promise<void>;
   /** Whether the opened folder is still granted and there; if not the banner says why, the recent is removed and the folder is closed. */
@@ -50,7 +52,7 @@ export function FolderProvider({ children }: { children: ReactNode }) {
 
   const name = folder === null ? null : (() => {
     const h = parseLocalPath(folder);
-    return h === null ? null : localTreeName(h.tree);
+    return h === null ? null : localFileName(folder) || localTreeName(h.tree);
   })();
 
   const opened = useCallback(
@@ -135,6 +137,7 @@ export function FolderProvider({ children }: { children: ReactNode }) {
       sheetOpen,
       openSheet: () => setSheetOpen(true),
       closeSheet: () => setSheetOpen(false),
+      showFolder: setFolder,
       openFolder,
       openFolderPath,
       verify,

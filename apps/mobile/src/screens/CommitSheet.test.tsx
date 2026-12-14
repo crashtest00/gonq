@@ -190,20 +190,36 @@ describe('commit conflict', () => {
     edit();
     await user.click(within(await sheet(user)).getByRole('button', { name: 'Commit' }));
     const d = await screen.findByRole('dialog', { name: 'a.md changed on the server since you opened it.' });
-    expect(d).toHaveTextContent('Overwrite replaces the server’s version with yours. Cancel keeps your changes unsaved.');
+    expect(d).toHaveTextContent('Overwrite replaces the other version with yours. Cancel keeps your changes unsaved.');
     expect(within(d).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     expect(within(d).getByRole('button', { name: 'Overwrite' })).toHaveClass('m-destructive');
     expect(screen.queryByText(/changed on disk/)).toBeNull();
-    await user.click(within(d).getByRole('button', { name: 'Overwrite' }));
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(listSessionBranches()).toEqual([]);
-    // Still unsaved: Save asks again with the old sha.
+    // Still unsaved: Commit asks again with the old sha.
     await user.click(within(await sheet(user)).getByRole('button', { name: 'Commit' }));
     await screen.findByRole('dialog', { name: /changed on the server/ });
     expect(calls('github_commit_file')).toHaveLength(2);
     expect(calls('github_commit_file')[1][1]).toMatchObject({ sha: 'blob1' });
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(docText()).toBe('!# A\n');
+  });
+
+  it('Overwrite commits the tab text on the current sha and the next commit has nothing to do', async () => {
+    let n = 0;
+    handlers.github_commit_file = () => (n++ === 0 ? { status: 'conflict' } : { status: 'committed', sha: 'blob3', commit_sha: 'tip3' });
+    const { user } = await openFile();
+    edit();
+    handlers.github_read_file = (a) => ({ path: a.path, name: 'a.md', content: 'theirs', sha: 'theirs-sha', commit_sha: 'tip2' });
+    await user.click(within(await sheet(user)).getByRole('button', { name: 'Commit' }));
+    const d = await screen.findByRole('dialog', { name: 'a.md changed on the server since you opened it.' });
+    await user.click(within(d).getByRole('button', { name: 'Overwrite' }));
+    await waitFor(() => expect(calls('github_commit_file')).toHaveLength(2));
+    expect(calls('github_commit_file')[1][1]).toMatchObject({ text: '!# A\n', sha: 'theirs-sha' });
+    expect(docText()).toBe('!# A\n');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(listSessionBranches()).toEqual([{ owner: 'o', repo: 'r', branch: 'main' }]);
   });
 });
 

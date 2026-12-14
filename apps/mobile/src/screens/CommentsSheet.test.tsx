@@ -11,7 +11,7 @@ const disk = vi.hoisted(() => ({ text: '', saved: [] as string[] }));
 vi.mock('@tauri-apps/plugin-fs', async (orig) => ({
   ...(await orig<object>()),
   readFile: vi.fn(async () => new TextEncoder().encode(disk.text)),
-  writeTextFile: vi.fn(async (_p: string, t: string) => void disk.saved.push(t)),
+  writeTextFile: vi.fn(async (_p: string, t: string) => void (disk.saved.push(t), (disk.text = t))),
 }));
 const refuse = vi.hoisted(() => ({ on: false }));
 vi.mock('@gonq/editor/comment-threads', async (importActual) => {

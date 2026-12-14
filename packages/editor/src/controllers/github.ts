@@ -4,14 +4,14 @@
  * sign-in handler (ensureSignedIn), Open Repo, Open PR, Create branch, Commit (with its conflict handling),
  * change branch with the unsaved-changes warning, and the navigator refresh signal. It renders no dialogs: the
  * shell injects each choice as an async callback (`GithubDialogs`) and shows banners from `onError` / `onNotice`.
- * The navigator's deleted-branch fallback ends in `changeBranch(defaultBranch)`, so it warns like any change.
+ * Which tab the navigator follows is controllers/navigatorFollow.ts. The navigator's deleted-branch fallback ends in `changeBranch(defaultBranch)`, so it warns like any change.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentMeta, useDocument } from '../document/useDocument';
 import { PULL_CHECK_FAILED, openPullMessage, useOpenPulls } from '../features/github/openPulls';
 import type { CreateOutcome, PendingCommit } from '../features/github/createBranch';
 import { addSessionBranch, listSessionBranches, type SessionBranch } from '../features/github/sessionBranches';
-import { commitFile, ensureSignedIn, knownSignedInState, setSignInHandler, signInStatus, signOut as githubSignOut, subscribeSignedIn, type GithubDocument } from '../platform/github';
+import { commitFile, ensureSignedIn, readFile, knownSignedInState, setSignInHandler, signInStatus, signOut as githubSignOut, subscribeSignedIn, type GithubDocument } from '../platform/github';
 
 /** The repository and branch the navigator shows. */
 export interface RepoState {
@@ -89,15 +89,6 @@ export function useGithubController(options: GithubControllerOptions) {
   opensRef.current = opens;
   const readOnlyPull = opens.pullFor(meta?.github ?? null);
 
-  // Activating a GitHub tab shows its repository and branch in the navigator, even after Open Folder or Open Repo.
-  const ghOwner = meta?.github?.owner;
-  const ghRepo = meta?.github?.repo;
-  const ghBranch = meta?.github?.branch;
-  useEffect(() => {
-    if (ghOwner === undefined || ghRepo === undefined || ghBranch === undefined) return;
-    setRepo((r) => (r !== null && r.owner === ghOwner && r.repo === ghRepo && r.branch === ghBranch ? r : { owner: ghOwner, repo: ghRepo, branch: ghBranch }));
-  }, [session.activeId, ghOwner, ghRepo, ghBranch]);
-
   // One sign-in dialog at a time: a second request joins the first.
   const signInOpen = useRef<Promise<boolean> | null>(null);
   useEffect(
@@ -156,7 +147,7 @@ export function useGithubController(options: GithubControllerOptions) {
 
   /**
    * Commits a GitHub tab's saved text to the branch it was opened from; true when committed. Nothing is
-   * called when there is nothing to commit; a conflict shows the conflict choice and writes nothing.
+   * called when there is nothing to commit; a conflict shows the conflict choice: Cancel writes nothing, Overwrite commits the text on the branch's current blob sha.
    * The commit dialog's 'Commit to new branch…' choice hands over to makeBranch (branch-and-commit).
    * A pull request open for the branch (found by a fresh check) refuses before the dialog is shown, and so does a
    * check that cannot complete.
@@ -188,12 +179,17 @@ export function useGithubController(options: GithubControllerOptions) {
       if (choice === 'new-branch') return makeBranch({ id, gh, meta, text, dirty });
       if (choice !== 'commit') return false;
       try {
-        const result = await commitFile({ owner: gh.owner, repo: gh.repo, branch: gh.branch, path: gh.path, text, sha: gh.sha });
+        let result = await commitFile({ owner: gh.owner, repo: gh.repo, branch: gh.branch, path: gh.path, text, sha: gh.sha });
         if (result.status === 'conflict') {
-          // The file changed on GitHub: the same dialog as a remote save. Overwrite has nothing to force, so
-          // either answer leaves the tab unsaved and writes nothing.
-          await opts.current.dialogs.showConflict({ name: meta.name, deleted: false });
-          return false;
+          // The file changed on GitHub: the same dialog as a remote save. Cancel writes nothing; Overwrite re-reads
+          // the branch's current blob sha and commits the tab's text on top of it.
+          if ((await opts.current.dialogs.showConflict({ name: meta.name, deleted: false })) !== 'overwrite') return false;
+          const current = await readFile(gh.owner, gh.repo, gh.branch, gh.path);
+          result = await commitFile({ owner: gh.owner, repo: gh.repo, branch: gh.branch, path: gh.path, text, sha: current.sha });
+          if (result.status === 'conflict') {
+            opts.current.onError(`${meta.name} changed on GitHub again while saving. Nothing was written.`);
+            return false;
+          }
         }
         opts.current.onError(null);
         opts.current.onNotice(null);

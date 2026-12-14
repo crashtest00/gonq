@@ -1,6 +1,6 @@
 /**
  * The GitHub device-flow sign-in panel, drawn from the shared useSignInController (copyable code, open github.com/login/device, waiting/approved/denied/
- * expired states). It is not a dialog: SettingsDialog shows it inside Settings > GitHub.
+ * expired states). It is not a dialog itself: SignInDialog holds it.
  */
 import { useState } from 'react';
 import { Check, Copy, Loader2 } from 'lucide-react';
@@ -38,7 +38,7 @@ function Copyable({ label, text, copy }: { label: string; text: string; copy: (t
 }
 
 /**
- * Shown by Settings > GitHub > Sign In: the device code, waiting for approval on github.com, then the login.
+ * Shown by SignInDialog: the device code, waiting for approval on github.com, then the login.
  * Neither the token nor the device code ever reaches here. `onApproved` fires when GitHub approves;
  * `onClose` says whether the user is signed in on the way out.
  */
@@ -118,13 +118,9 @@ export function GitHubSignInPanel({
             </code>
             <Copyable label="Copy code" text={step.start.user_code} copy={copy} />
           </div>
-          <div className="mb-3 flex items-center justify-between gap-3 text-[12px] text-muted-foreground">
-            <span className="min-w-0 select-all break-all">{step.start.verification_uri}</span>
-            <Copyable label="Copy address" text={step.start.verification_uri} copy={copy} />
-          </div>
           {step.openFailed !== null && (
             <p role="alert" className="m-0 mb-3 text-[13px] text-destructive">
-              Could not open the browser ({step.openFailed}). Open the address above yourself and type the code.
+              Could not open the browser ({step.openFailed}). Open the link below yourself and type the code.
             </p>
           )}
           <p role="status" className="m-0 mb-4 flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -139,6 +135,21 @@ export function GitHubSignInPanel({
               Open github.com/login/device
             </button>
           </div>
+          <p className="m-0 mt-3 text-right text-[12px] text-muted-foreground">
+            <span>or paste this link into your browser: </span>
+            <a
+              href={step.start.verification_uri}
+              target="_blank"
+              rel="noreferrer"
+              className="break-all underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={(e) => {
+                e.preventDefault();
+                void openBrowser();
+              }}
+            >
+              {step.start.verification_uri}
+            </a>
+          </p>
         </>
       );
       break;

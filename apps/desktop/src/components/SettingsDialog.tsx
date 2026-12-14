@@ -1,12 +1,12 @@
 /**
  * Edit > Settings… dialog: the comment author name (validated with platform/settings.ts) and the GitHub account
- * (who is signed in, Sign In / Sign Out). Sign In runs the device flow (GitHubSignInPanel) inside this dialog;
- * `startSignIn` opens it already showing that flow (Open Repo / Open PR while signed out). Sign Out is App's action.
- * `onClose` says whether the user is signed in on the way out.
+ * (the status line and one button: Sign In when signed out, Sign Out when signed in). Sign Out is App's action. Sign In
+ * closes Settings with `onSignIn(draft)` (the author name typed so far) so App can open the separate sign-in dialog
+ * (SignInDialog, one dialog at a time) and then Settings again; nothing of the flow runs inside Settings. The status
+ * follows the app's last known sign-in state, so a sign-in that expires or is revoked while Settings is open shows as signed out.
  */
-import { useEffect, useRef, useState } from 'react';
-import { GitHubSignInPanel } from './GitHubSignInPanel';
-import { signInStatus, type GitHubStatus } from '@gonq/editor/platform/github';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { knownSignedInState, signInStatus, subscribeSignedIn, type GitHubStatus } from '@gonq/editor/platform/github';
 import { DEFAULT_AUTHOR, MAX_AUTHOR_CHARS, authorNameProblem } from '@gonq/editor/platform/settings';
 
 const button =
@@ -15,20 +15,18 @@ const button =
 export function SettingsDialog({
   authorName,
   onSave,
-  startSignIn = false,
+  onSignIn,
   onSignOut,
   onClose,
 }: {
   authorName: string;
   onSave: (name: string) => Promise<void>;
-  startSignIn?: boolean;
+  onSignIn: (draftName: string) => void;
   onSignOut: () => Promise<void>;
-  onClose: (signedIn: boolean) => void;
+  onClose: () => void;
 }) {
-  const [signingIn, setSigningIn] = useState(startSignIn);
-  /** Set once GitHub approved a sign-in here, so closing the dialog reports it. */
-  const approved = useRef(false);
-  const close = () => onClose(approved.current);
+  const close = onClose;
+  const known = useSyncExternalStore(subscribeSignedIn, knownSignedInState);
   const [value, setValue] = useState(authorName);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -47,11 +45,14 @@ export function SettingsDialog({
   };
   useEffect(() => {
     live.current = true;
-    void refresh();
     return () => {
       live.current = false;
     };
   }, []);
+  // On open, and whenever another place signed in or out (or the sign-in was revoked): read who it is now.
+  useEffect(() => {
+    void refresh();
+  }, [known]);
   const githubAction = async (act: () => Promise<void>) => {
     await act();
     await refresh();
@@ -119,39 +120,22 @@ export function SettingsDialog({
               ? 'Checking…'
               : github === null
                 ? 'GitHub sign-in needs the Gonq desktop app.'
-                : github.signed_in
+                : github.signed_in && known
                   ? github.login !== null
                     ? `Signed in as ${github.login}.`
                     : 'Signed in.'
                   : 'Not signed in.'}
           </p>
-          {github?.signed_in ? (
+          {github?.signed_in && known ? (
             <button type="button" onClick={() => void githubAction(onSignOut)} className={`${button} shrink-0 border-border bg-transparent`}>
               Sign Out
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() => setSigningIn(true)}
-              className={`${button} shrink-0 border-border bg-transparent disabled:opacity-50`}
-            >
+            <button type="button" onClick={() => onSignIn(value)} className={`${button} shrink-0 border-border bg-transparent`}>
               Sign In
             </button>
           )}
         </div>
-        {signingIn && !github?.signed_in && (
-          <GitHubSignInPanel
-            onApproved={() => {
-              approved.current = true;
-            }}
-            onClose={(signedIn) => {
-              setSigningIn(false);
-              if (startSignIn) onClose(signedIn);
-              else if (signedIn) void refresh();
-            }}
-          />
-        )}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={close} className={`${button} border-border bg-transparent`}>
             Cancel

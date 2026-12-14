@@ -1,6 +1,6 @@
 /**
  * The folder navigator sidebar: Project folder tree (local or ssh://, listed lazily in chunks; or the GitHub
- * repo navigator when `repo` is set; both have a Refresh button (shown disabled when nothing is open), also View > Refresh Navigator via `refreshSignal`, that re-lists the tree in place keeping expanded folders and scroll, shows a busy state and keeps the rows when the re-list fails) and Recent documents. Re-exports basename and relativeTime (now in @gonq/editor/model/recentRow) and exports the row-chunk/spinner constants.
+ * repo navigator when `repo` is set; both have a Refresh button (shown disabled when nothing is open), also View > Refresh Navigator via `refreshSignal`, that re-lists the tree in place keeping expanded folders and scroll, shows a busy state and keeps the rows when the re-list fails; `onRepoRefreshed` is passed on to the repo navigator) and Recent documents. Re-exports basename and relativeTime (now in @gonq/editor/model/recentRow) and exports the row-chunk/spinner constants.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useState } from 'react';
 import { ChevronRight, File, Folder, Loader2, RefreshCw, X } from 'lucide-react';
@@ -8,6 +8,7 @@ import type { FolderEntry } from '@gonq/editor/platform/folders';
 import { ROW_CHUNK, useFolderListing, useNavigatorRefresh, type RefreshTracker } from '@gonq/editor/controllers/folderListing';
 import type { RecentDocument } from '@gonq/editor/platform/recents';
 import { basename, relativeTime } from '@gonq/editor/model/recentRow';
+import type { RevealTarget } from '@gonq/editor/controllers/navigatorFollow';
 import { RepoNavigator, type RepoState } from './RepoNavigator';
 import { parseGithubPath } from '@gonq/editor/platform/github';
 import { isSshPath, remoteAccount, remoteFileName } from '@gonq/editor/platform/remote';
@@ -48,6 +49,7 @@ const Row = memo(function Row({
   expanded,
   currentPath,
   refreshKey,
+  reveal,
   onToggle,
   onOpenFile,
   onLogin,
@@ -57,6 +59,7 @@ const Row = memo(function Row({
   expanded: boolean;
   currentPath: string | null;
   refreshKey: number;
+  reveal: RevealTarget | null;
   onToggle: (path: string) => void;
   onOpenFile: (path: string) => void;
   onLogin?: (path: string) => Promise<boolean> | void;
@@ -78,7 +81,7 @@ const Row = memo(function Row({
             <Folder size={12} aria-hidden className="shrink-0 fill-current" />
             <span className="truncate">{entry.name}</span>
           </button>
-          {expanded && <Tree path={entry.path} depth={depth + 1} currentPath={currentPath} refreshKey={refreshKey} onOpenFile={onOpenFile} onLogin={onLogin} />}
+          {expanded && <Tree path={entry.path} depth={depth + 1} currentPath={currentPath} refreshKey={refreshKey} reveal={reveal} onOpenFile={onOpenFile} onLogin={onLogin} />}
         </>
       ) : (
         <button
@@ -99,8 +102,12 @@ const Row = memo(function Row({
   );
 });
 
-function Tree({ path, depth, currentPath, refreshKey, onOpenFile, onLogin }: { path: string; depth: number; currentPath: string | null; refreshKey: number; onOpenFile: (path: string) => void; onLogin?: (path: string) => Promise<boolean> | void }) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+function Tree({ path, depth, currentPath, refreshKey, reveal, onOpenFile, onLogin }: { path: string; depth: number; currentPath: string | null; refreshKey: number; reveal: RevealTarget | null; onOpenFile: (path: string) => void; onLogin?: (path: string) => Promise<boolean> | void }) {
+  // The folders above the file a tab follows to are expanded (only ever added to).
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(reveal?.paths));
+  useEffect(() => {
+    if (reveal !== null && reveal.paths.length > 0) setExpanded((prev) => (reveal.paths.every((p) => prev.has(p)) ? prev : new Set([...prev, ...reveal.paths])));
+  }, [reveal]);
   const tracker = useContext(RefreshTrackerContext);
   const { entries, error, errorKind, refreshError, shown, showMore, retry } = useFolderListing(path, refreshKey, tracker);
   // A remote listing shows its spinner only once it has taken longer than 150 ms.
@@ -174,6 +181,7 @@ function Tree({ path, depth, currentPath, refreshKey, onOpenFile, onLogin }: { p
           expanded={expanded.has(entry.path)}
           currentPath={currentPath}
           refreshKey={refreshKey}
+          reveal={reveal}
           onToggle={toggle}
           onOpenFile={onOpenFile}
           onLogin={onLogin}
@@ -210,10 +218,16 @@ export function FolderSidebar({
   onOpenRecent,
   onRemoveRecent,
   refreshSignal = 0,
+  onRepoRefreshed,
+  reveal = null,
 }: {
   folder: string | null;
   /** Bumped by App (View > Refresh Navigator) to refresh like the button does. */
   refreshSignal?: number;
+  /** Passed to the repo navigator: called after its Refresh listed the tree without error. */
+  onRepoRefreshed?: (repo: RepoState) => void;
+  /** Folders to expand above the file the active tab follows to (controllers/navigatorFollow). */
+  reveal?: RevealTarget | null;
   /** An open GitHub repository; it takes the Project folder section from `folder`. */
   repo?: RepoState | null;
   /** Branches created in this session on the open repository. */
@@ -240,7 +254,7 @@ export function FolderSidebar({
           <SectionHeader label="Project folder" open={projectOpen} onToggle={() => setProjectOpen((o) => !o)} />
           {projectOpen &&
             (repo !== null ? (
-              <RepoNavigator repo={repo} refreshSignal={refreshSignal} currentPath={currentPath} createdBranches={createdBranches} onBranchChange={onBranchChange ?? (() => {})} onCreateBranch={onCreateBranch} onOpenFile={onOpenFile} />
+              <RepoNavigator repo={repo} refreshSignal={refreshSignal} onRefreshed={onRepoRefreshed} reveal={reveal} currentPath={currentPath} createdBranches={createdBranches} onBranchChange={onBranchChange ?? (() => {})} onCreateBranch={onCreateBranch} onOpenFile={onOpenFile} />
             ) : folder !== null ? (
               <>
                 <div className="mb-1 flex min-w-0 items-center gap-1">
@@ -261,7 +275,7 @@ export function FolderSidebar({
                   </button>
                 </div>
                 <RefreshTrackerContext.Provider value={tracker}>
-                  <Tree key={folder} path={folder} depth={0} refreshKey={refreshKey} currentPath={currentPath} onOpenFile={onOpenFile} onLogin={onLogin} />
+                  <Tree key={folder} path={folder} depth={0} refreshKey={refreshKey} reveal={reveal} currentPath={currentPath} onOpenFile={onOpenFile} onLogin={onLogin} />
                 </RefreshTrackerContext.Provider>
               </>
             ) : (

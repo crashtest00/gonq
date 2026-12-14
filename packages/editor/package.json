@@ -1,7 +1,7 @@
 {
   "name": "@gonq/editor",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "The shareable Gonq frontend: CodeMirror editor, comment-threads library, platform seam over the generated bindings, command registry and feature modules. Consumed as TypeScript source by apps/desktop.",
   "exports": {
@@ -11,6 +11,7 @@
     "./controllers/document": "./src/controllers/document.ts",
     "./controllers/folderListing": "./src/controllers/folderListing.ts",
     "./controllers/github": "./src/controllers/github.ts",
+    "./controllers/navigatorFollow": "./src/controllers/navigatorFollow.ts",
     "./controllers/repoTree": "./src/controllers/repoTree.ts",
     "./controllers/signIn": "./src/controllers/signIn.ts",
     "./controllers/threadEdits": "./src/controllers/threadEdits.ts",

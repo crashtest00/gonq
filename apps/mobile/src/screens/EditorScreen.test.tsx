@@ -1,4 +1,4 @@
-/** Covers the mobile editor screen through renderMobileApp: opening via "+", the accessory bar contents (and no H1/H2/quote/code/Table), pointer-down cancel, bold through the bar, Save first in the bar, no Raw switch in the top bar, Raw Markdown via More on a read-only tab and that the screen adds no key/input listeners of its own. */
+/** Covers the mobile editor screen through renderMobileApp: opening via "+", the accessory bar contents (and no H1/H2/quote/code/Table), pointer-down cancel, bold through the bar, Save and Reload first in the bar, no Raw switch in the top bar, Raw Markdown via More on a read-only tab and that the screen adds no key/input listeners of its own. */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -41,7 +41,7 @@ async function openNew() {
   return app;
 }
 
-const LABELS = ['Save', 'Undo', 'Redo', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Insert link', 'Bullet list', 'Numbered list', 'Checkbox list', 'Insert table'];
+const LABELS = ['Save', 'Reload', 'Undo', 'Redo', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Insert link', 'Bullet list', 'Numbered list', 'Checkbox list', 'Insert table'];
 
 it('opens the editor with the accessory bar offering exactly the desktop toolbar actions', async () => {
   await openNew();

@@ -1,5 +1,5 @@
 /**
- * The mobile choice sheets: <DialogsProvider/> shows the unsaved-changes sheet and the commit-conflict sheet and
+ * The mobile choice sheets: <DialogsProvider/> shows the unsaved-changes sheet, the reload sheet and the commit-conflict sheet and
  * useDialogs() hands { confirmUnsaved, confirmConflict } (promises of the user's choice) to the document session
  * and the GitHub controller. Strings, roles and choices are those of the desktop UnsavedChangesDialog.tsx and
  * ConflictDialog.tsx; only the layout differs (a bottom sheet, stacked 44px buttons). Tapping the scrim, like Escape on
@@ -11,12 +11,15 @@ import type { ConflictChoice, UnsavedChoice } from '@gonq/editor/controllers/doc
 
 export interface Dialogs {
   confirmUnsaved(name: string): Promise<UnsavedChoice>;
-  confirmConflict(conflict: { name: string; deleted: boolean }): Promise<ConflictChoice>;
+  confirmConflict(conflict: { name: string; deleted: boolean; where?: string }): Promise<ConflictChoice>;
+  /** Reload of a dirty tab: true to discard the unsaved changes. */
+  confirmReload(name: string): Promise<boolean>;
 }
 
 type Question =
   | { id: number; kind: 'unsaved'; name: string; answer(c: UnsavedChoice): void }
-  | { id: number; kind: 'conflict'; name: string; deleted: boolean; answer(c: ConflictChoice): void };
+  | { id: number; kind: 'conflict'; name: string; deleted: boolean; where?: string; answer(c: ConflictChoice): void }
+  | { id: number; kind: 'reload'; name: string; answer(discard: boolean): void };
 type Ask = { [K in Question['kind']]: Omit<Extract<Question, { kind: K }>, 'id' | 'answer'> }[Question['kind']];
 
 const DialogsContext = createContext<Dialogs | null>(null);
@@ -43,7 +46,8 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Dialogs>(
     () => ({
       confirmUnsaved: (name) => ask<UnsavedChoice>({ kind: 'unsaved', name }),
-      confirmConflict: ({ name, deleted }) => ask<ConflictChoice>({ kind: 'conflict', name, deleted }),
+      confirmConflict: ({ name, deleted, where }) => ask<ConflictChoice>({ kind: 'conflict', name, deleted, where }),
+      confirmReload: (name) => ask<boolean>({ kind: 'reload', name }),
     }),
     [ask],
   );
@@ -52,7 +56,8 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
     <DialogsContext.Provider value={value}>
       {children}
       {current?.kind === 'unsaved' && <UnsavedSheet key={current.id} name={current.name} onChoose={current.answer} />}
-      {current?.kind === 'conflict' && <ConflictSheet key={current.id} name={current.name} deleted={current.deleted} onChoose={current.answer} />}
+      {current?.kind === 'conflict' && <ConflictSheet key={current.id} name={current.name} deleted={current.deleted} where={current.where} onChoose={current.answer} />}
+      {current?.kind === 'reload' && <ReloadSheet key={current.id} name={current.name} onChoose={current.answer} />}
     </DialogsContext.Provider>
   );
 }
@@ -92,11 +97,26 @@ function UnsavedSheet({ name, onChoose }: { name: string; onChoose(c: UnsavedCho
   );
 }
 
-function ConflictSheet({ name, deleted, onChoose }: { name: string; deleted: boolean; onChoose(c: ConflictChoice): void }) {
+function ReloadSheet({ name, onChoose }: { name: string; onChoose(discard: boolean): void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
-  const title = deleted ? `${name} was deleted on the server since you opened it.` : `${name} changed on the server since you opened it.`;
-  const body = `${deleted ? 'Overwrite writes your version back as a new file.' : 'Overwrite replaces the server’s version with yours.'} Cancel keeps your changes unsaved.`;
+  return (
+    <ChoiceSheet titleId="reload-title" title={`Reload ${name}?`} body="Your unsaved changes will be discarded and the file read again from its source." onCancel={() => onChoose(false)}>
+      <button type="button" ref={cancel} className="m-tap m-block m-outline" onClick={() => onChoose(false)}>
+        Cancel
+      </button>
+      <button type="button" className="m-tap m-block m-destructive" onClick={() => onChoose(true)}>
+        Discard and reload
+      </button>
+    </ChoiceSheet>
+  );
+}
+
+function ConflictSheet({ name, deleted, where = 'on the server', onChoose }: { name: string; deleted: boolean; where?: string; onChoose(c: ConflictChoice): void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
+  const title = deleted ? `${name} was deleted ${where} since you opened it.` : `${name} changed ${where} since you opened it.`;
+  const body = `${deleted ? 'Overwrite writes your version back as a new file.' : 'Overwrite replaces the other version with yours.'} Cancel keeps your changes unsaved.`;
   return (
     <ChoiceSheet titleId="conflict-title" title={title} body={body} onCancel={() => onChoose('cancel')}>
       <button type="button" ref={cancel} className="m-tap m-block m-outline" onClick={() => onChoose('cancel')}>

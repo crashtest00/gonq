@@ -2,7 +2,7 @@
  * The GitHub repository navigator, shown by FolderSidebar when a repo is open: a header (owner/repo, the
  * branch dropdown and the create-branch icon) above a lazily listed folder tree
  * (platform/folders.ts listFolderPage on github:// paths). Switching branch reloads the tree and keeps only
- * the expanded folders that exist on the new branch. The Refresh button (and View > Refresh Navigator, via `refreshSignal`) re-lists the root and the expanded folders (and the branch list) in place, shows a busy state meanwhile, keeps the rows on screen when a re-list fails, and switches to the default branch when the open branch was deleted. Exports RepoNavigator, RepoState, BRANCH_RENDER_CAP and describeError (all from the shared @gonq/editor/controllers/repoTree, which holds the logic; this file draws it).
+ * the expanded folders that exist on the new branch. The Refresh button (and View > Refresh Navigator, via `refreshSignal`) re-lists the root and the expanded folders (and the branch list) in place, shows a busy state meanwhile, keeps the rows on screen when a re-list fails, switches to the default branch when the open branch was deleted, and reports a clean refresh through `onRefreshed` (App reloads the changed open tabs). Exports RepoNavigator, RepoState, BRANCH_RENDER_CAP and describeError (all from the shared @gonq/editor/controllers/repoTree, which holds the logic; this file draws it).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, File, Folder, GitBranch, GitBranchPlus, Loader2, RefreshCw } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   useRepoTree,
   type RepoState,
 } from '@gonq/editor/controllers/repoTree';
+import type { RevealTarget } from '@gonq/editor/controllers/navigatorFollow';
 
 export { BRANCH_RENDER_CAP, describeError };
 export type { RepoState };
@@ -149,6 +150,8 @@ export function RepoNavigator({
   onCreateBranch,
   onOpenFile,
   refreshSignal = 0,
+  onRefreshed,
+  reveal = null,
 }: {
   repo: RepoState;
   currentPath: string | null;
@@ -159,8 +162,12 @@ export function RepoNavigator({
   onOpenFile: (path: string) => void;
   /** Bumped by App (View > Refresh Navigator) to refresh like the button does. */
   refreshSignal?: number;
+  /** Called after a refresh listed the tree without error (App reloads the open tabs that changed on GitHub). */
+  onRefreshed?: (repo: RepoState) => void;
+  /** Folders to expand above the open file (controllers/navigatorFollow). */
+  reveal?: RevealTarget | null;
 }) {
-  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, onBranchChange, refreshSignal);
+  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, onBranchChange, refreshSignal, onRefreshed, reveal);
 
   const renderLevel = (path: string, depth: number) => {
     const l = listings.get(path);

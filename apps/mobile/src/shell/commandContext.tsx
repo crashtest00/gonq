@@ -3,6 +3,7 @@
  * AddCommentBar run commands against (document session, GitHub controller, theme, the screens Settings…/Agent skill…/About
  * push) and owns the editor handle and the editor's selection. useCommandHost() hands { ctx, editor, setSelection } to
  * screens; the editor screen fills the editor ref and reports selection and caret through setSelection.
+ * Reload re-reads the active document and applies it through the editor handle's replaceText.
  * Add Comment starts the new-comment draft in the Comments sheet (shell/comments), or focuses the draft already open.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -44,6 +45,11 @@ export function useCommandHost(): CommandHost {
   const host = useContext(HostContext);
   if (!host) throw new Error('useCommandHost needs a <CommandHostProvider>');
   return host;
+}
+
+/** The host when a <CommandHostProvider/> is above, else null (the repo navigator only needs the editor handle to apply a reload). */
+export function useOptionalCommandHost(): CommandHost | null {
+  return useContext(HostContext);
 }
 
 export function CommandHostProvider({ children }: { children: ReactNode }) {
@@ -92,6 +98,8 @@ export function CommandHostProvider({ children }: { children: ReactNode }) {
     openDialog,
     save: () => void doc.save(),
     saveAs: () => void doc.saveAs(),
+    exportClean: () => void doc.exportClean(),
+    reload: () => void doc.reload((t) => editor.current?.replaceText(t)),
     isGithubTab: session.meta?.github !== undefined,
     readOnly,
     commit: () => void doc.save(),

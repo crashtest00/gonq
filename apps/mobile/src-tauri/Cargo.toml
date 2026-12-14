@@ -1,6 +1,6 @@
 [package]
 name = "gonq-mobile"
-version = "0.2.0"
+version = "0.3.0"
 description = "Gonq mobile (Android) Tauri entry point"
 edition = "2021"
 

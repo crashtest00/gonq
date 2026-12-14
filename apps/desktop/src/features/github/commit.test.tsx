@@ -166,6 +166,21 @@ describe('commit results', () => {
     expect(commits()[1][1]).toMatchObject({ sha: 'blob1' });
   });
 
+  it('Overwrite on a conflict commits the text on the current sha, cleans the tab and a second commit does not warn', async () => {
+    let n = 0;
+    commitReply = () => (n++ === 0 ? { status: 'conflict' } : { status: 'committed', sha: 'blob3', commit_sha: 'c3' });
+    const { user } = setup([{ branch: 'main', path: 'a.md', content: '# A\n' }]);
+    await editAndCommit(user, /^a\.md/);
+    await user.keyboard('{Enter}');
+    await screen.findByText('a.md changed on the server since you opened it.');
+    await user.click(screen.getByRole('button', { name: 'Overwrite' }));
+    await waitFor(() => expect(commits()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.keyboard('{Control>}s{/Control}');
+    expect(await screen.findByText('No changes to commit')).toBeInTheDocument();
+    expect(commits()).toHaveLength(2);
+  });
+
   it("puts GitHub's message as given in the error banner", async () => {
     commitReply = () => {
       throw { kind: 'http', status: 422, message: 'Required status check is expected.' };

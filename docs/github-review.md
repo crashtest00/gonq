@@ -20,7 +20,7 @@ is that broad. The signed-in user needs write access to the repository.
 ## The flow
 
 1. **Edit > Settings… > GitHub > Sign In** Choose Start; the GitHub section of the Settings dialog shows a short code and an address. Copy the code (there is a Copy button
-   beside it), choose **Open github.com/login/device** (or copy the address), paste the code on that GitHub page and
+   beside it), choose **Open github.com/login/device** (under it, "or paste this link into your browser" and the address, which you can select and copy by hand), paste the code on that GitHub page and
    approve. It says "Waiting for approval on github.com…" and finishes by itself once you approve; the section then shows
    "Signed in as <login>." with a **Sign Out** button. Gonq never sees your password. If you are signed out when you
    choose **GitHub > Open Repo…** or **Open PR…**, Settings opens already at this step and the command continues once

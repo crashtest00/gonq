@@ -1,4 +1,4 @@
-/** Covers editing a thread's first message and deleting a thread (block and marker) in the mobile Comments sheet through renderMobileApp, porting EditDeleteThread: Edit thread replaces only the first message (blank does nothing, Cancel discards, undo, the unsaved dot, an agent-authored first message, --> in the body), Delete thread asks first (Cancel and a scrim tap keep it, the dialog names the thread, confirm removes block and marker, deleting one of two threads leaves the other, a thread with no marker is deleted by block, undo restores it), library errors go to the banner, and the buttons have 44px hit areas. */
+/** Covers editing a thread's first message and deleting a thread (block and marker) in the mobile Comments sheet through renderMobileApp, porting EditDeleteThread: Edit message replaces only the edited message (here the first) (blank does nothing, Cancel discards, undo, the unsaved dot, an agent-authored first message, --> in the body), Delete thread asks first (Cancel and a scrim tap keep it, the dialog names the thread, confirm removes block and marker, deleting one of two threads leaves the other, a thread with no marker is deleted by block, undo restores it), library errors go to the banner, and the buttons have 44px hit areas. */
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -82,19 +82,19 @@ async function setup() {
 }
 const editBox = () => screen.queryByRole('textbox', { name: 'Edit comment' }) as HTMLTextAreaElement | null;
 async function editFirst(user: User, text: string) {
-  await user.click(inSheet().getByRole('button', { name: 'Edit thread' }));
+  await user.click(inSheet().getByRole('button', { name: 'Edit message 1' }));
+  // The current author here is 'Tester', so editing a message by anyone else asks first.
+  const ask = screen.queryByRole('alertdialog');
+  if (ask) await user.click(within(ask).getByRole('button', { name: 'Edit message' }));
   const box = editBox()!;
   await user.clear(box);
   if (text !== '') await user.type(box, text);
 }
 
-it('Edit thread: Save replaces only the first message, keeping author, timestamp, other messages and marker', async () => {
+it('Edit message: Save replaces only the first message, keeping author, timestamp, other messages and marker', async () => {
   const { user } = await setup();
-  await user.click(inSheet().getByRole('button', { name: 'Edit thread' }));
-  expect(editBox()!.value).toBe('First?');
-  expect(inSheet().getByRole('button', { name: 'Edit thread' })).toBeDisabled();
-  await user.clear(editBox()!);
-  await user.type(editBox()!, 'Reworded');
+  await editFirst(user, 'Reworded');
+  expect(inSheet().getByRole('button', { name: 'Edit message 1' })).toBeDisabled();
   await user.click(inSheet().getByRole('button', { name: 'Save' }));
   expect(editBox()).toBeNull();
   expect(inSheet().getByText('Reworded')).toBeInTheDocument();
@@ -167,7 +167,7 @@ it('a library refusal goes to the banner and leaves the thread and the document 
 it('Edit, Delete and the edit box buttons have 44px hit areas', async () => {
   const { user } = await setup();
   for (const b of inSheet().getAllByRole('button')) expect(b).toHaveClass('m-tap');
-  await user.click(inSheet().getByRole('button', { name: 'Edit thread' }));
+  await user.click(inSheet().getByRole('button', { name: 'Edit message 1' }));
   for (const b of inSheet().getAllByRole('button')) expect(b).toHaveClass('m-tap');
 });
 

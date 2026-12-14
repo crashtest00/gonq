@@ -149,7 +149,7 @@ test('edit and delete controls are offered; only a reply box is open for typing'
   const side = within(screen.getByRole('complementary', { name: 'Comments' }));
   expect(side.getAllByRole('textbox')).toHaveLength(1);
   expect(side.getByRole('textbox', { name: 'Reply' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Edit thread' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit message 1' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Delete thread' })).toBeInTheDocument();
   expect(side.queryByRole('button', { name: /^(save|submit)$/i })).toBeNull();
 });

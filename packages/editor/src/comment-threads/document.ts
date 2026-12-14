@@ -25,7 +25,7 @@ import type { CommentThread, CommentThreadStatus } from './types'
 import { appendThreadBlock, formatCommentMarker } from './markers'
 import { parseCommentThreads, serializeCommentThread } from './parser'
 import { appendReply, createCommentThread, editCommentMessage } from './commands'
-import { safeMarkerPosition } from './positions'
+import { markerLeadIn, safeMarkerPosition } from './positions'
 
 /**
  * Names one thread in a document. Ids are not unique -- a document can carry two
@@ -112,7 +112,7 @@ export function openThread (
   const created = createCommentThread(author, body, selected)
   const trailingWhitespace = /\s*$/.exec(selected)?.[0].length ?? 0
   const at = safeMarkerPosition(doc, Math.max(selection.from, selection.to - trailingWhitespace))
-  const withMarker = doc.slice(0, at) + formatCommentMarker(created.id) + doc.slice(at)
+  const withMarker = doc.slice(0, at) + markerLeadIn(doc, at) + formatCommentMarker(created.id) + doc.slice(at)
   const next = `${withMarker}${appendThreadBlock(withMarker, serializeCommentThread(created))}\n`
 
   const thread = parseCommentThreads(next).find(candidate => candidate.id === created.id)

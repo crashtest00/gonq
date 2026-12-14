@@ -1,9 +1,9 @@
 /**
- * The comments sidebar: the thread list, one thread with reply/resolve/edit/delete, and the new-thread draft.
+ * The comments sidebar: the thread list, Previous/Next thread buttons, one thread with reply/resolve/per-message edit/delete, and the new-thread draft.
  * It only reports intents; App.tsx writes the document.
  */
 import { useState } from 'react';
-import { Pencil, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Trash2, X } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,16 +32,38 @@ function Anchor({ text }: { text: string }) {
   return <blockquote className="m-0 border-l-2 border-accent pl-2 text-[12.5px] italic text-muted-foreground">{text}</blockquote>;
 }
 
+type Step = 'next' | 'previous';
+
+/** Previous/Next thread buttons: always rendered, disabled when no thread is open. */
+function StepBar({ canStep, onStep }: { canStep: boolean; onStep: (direction: Step) => void }) {
+  const cls =
+    'flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-control border border-solid border-border bg-transparent px-2 py-1.5 font-sans text-[12.5px] font-semibold text-foreground disabled:cursor-default disabled:opacity-50';
+  return (
+    <div className="flex gap-2 px-4 pb-3">
+      <button type="button" disabled={!canStep} onClick={() => onStep('previous')} title="Previous open thread" aria-label="Previous thread" className={cls}>
+        <ChevronLeft size={14} aria-hidden /> Previous
+      </button>
+      <button type="button" disabled={!canStep} onClick={() => onStep('next')} title="Next open thread" aria-label="Next thread" className={cls}>
+        Next <ChevronRight size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 function ThreadList({
   threads,
   onOpen,
   onAdd,
   canAdd,
+  canStep,
+  onStep,
 }: {
   threads: ThreadItem[];
   onOpen: (key: string) => void;
   onAdd: () => void;
   canAdd: boolean;
+  canStep: boolean;
+  onStep: (direction: Step) => void;
 }) {
   return (
     <>
@@ -56,6 +78,7 @@ function ThreadList({
           Add comment
         </button>
       </div>
+      <StepBar canStep={canStep} onStep={onStep} />
       {threads.length === 0 ? (
         <p className="m-0 px-4 text-[13px] text-muted-foreground">No comments yet.</p>
       ) : (
@@ -193,6 +216,23 @@ function DeleteDialog({ item, onChoose }: { item: ThreadItem; onChoose: (confirm
   );
 }
 
+function EditOtherDialog({ author, onChoose }: { author: string; onChoose: (confirmed: boolean) => void }) {
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onChoose(false)}>
+      <AlertDialogContent>
+        <AlertDialogTitle>Edit {author}&rsquo;s message?</AlertDialogTitle>
+        <AlertDialogDescription>
+          This message was written by {author}, not by you. Change it only if you mean to change someone else&rsquo;s text.
+        </AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => onChoose(true)}>Edit message</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 function SingleThread({
   item,
   onClose,
@@ -200,26 +240,34 @@ function SingleThread({
   onSetStatus,
   onEdit,
   onDelete,
+  authorName,
+  canStep,
+  onStep,
 }: {
+  authorName: string;
   item: ThreadItem;
+  canStep: boolean;
+  onStep: (direction: Step) => void;
   onClose: () => void;
   onReply: (body: string) => void;
   onSetStatus: (status: 'open' | 'resolved') => void;
-  onEdit: (body: string) => void;
+  onEdit: (messageIndex: number, body: string) => void;
   onDelete: () => void;
 }) {
   const { thread } = item;
-  const [editing, setEditing] = useState(false);
+  // The index of the message being edited, and of one waiting for the 'not your message' confirmation.
+  const [editing, setEditing] = useState<number | null>(null);
+  const [asking, setAsking] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex flex-col gap-3 p-4">
+      <div className="-mx-4 -mb-3">
+        <StepBar canStep={canStep} onStep={onStep} />
+      </div>
       <div className="flex items-center gap-2">
         <Badge status={thread.status} />
         <span className="text-[11px] text-muted-foreground">{thread.messages[0] ? relativeTime(thread.messages[0].timestamp) : ''}</span>
         <span className="ml-auto flex gap-1">
-          <button type="button" aria-label="Edit thread" disabled={editing} onClick={() => setEditing(true)} className={iconButton}>
-            <Pencil size={14} aria-hidden />
-          </button>
           <button type="button" aria-label="Delete thread" onClick={() => setConfirming(true)} className={iconButton}>
             <Trash2 size={14} aria-hidden />
           </button>
@@ -229,34 +277,54 @@ function SingleThread({
         </span>
       </div>
       {thread.anchor !== undefined && <Anchor text={thread.anchor} />}
-      {editing ? (
-        <EditBox
-          initial={thread.messages[0]?.body ?? ''}
-          onCancel={() => setEditing(false)}
-          onSave={(b) => {
-            onEdit(b);
-            setEditing(false);
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {thread.messages.map((m, i) => (
+          <li key={i}>
+            <div className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground">
+              <span>{m.author}</span> · <span title={m.timestamp}>{relativeTime(m.timestamp)}</span>
+              <button
+                type="button"
+                aria-label={`Edit message ${i + 1}`}
+                title="Edit message"
+                disabled={editing !== null}
+                onClick={() => (m.author === authorName ? setEditing(i) : setAsking(i))}
+                className={`${iconButton} ml-auto`}
+              >
+                <Pencil size={14} aria-hidden />
+              </button>
+            </div>
+            {editing === i ? (
+              <EditBox
+                initial={m.body}
+                onCancel={() => setEditing(null)}
+                onSave={(b) => {
+                  onEdit(i, b);
+                  setEditing(null);
+                }}
+              />
+            ) : (
+              <div className="whitespace-pre-wrap text-[13.5px]">{m.body}</div>
+            )}
+          </li>
+        ))}
+      </ol>
+      {editing === null && (
+        <ReplyBox
+          key={item.key}
+          status={thread.status}
+          onReply={onReply}
+          onToggleStatus={() => onSetStatus(thread.status === 'open' ? 'resolved' : 'open')}
+        />
+      )}
+      {asking !== null && thread.messages[asking] && (
+        <EditOtherDialog
+          author={thread.messages[asking].author}
+          onChoose={(ok) => {
+            const i = asking;
+            setAsking(null);
+            if (ok) setEditing(i);
           }}
         />
-      ) : (
-        <>
-          <ol className="m-0 flex list-none flex-col gap-3 p-0">
-            {thread.messages.map((m, i) => (
-              <li key={i}>
-                <div className="text-[11.5px] font-semibold text-muted-foreground">
-                  <span>{m.author}</span> · <span title={m.timestamp}>{relativeTime(m.timestamp)}</span>
-                </div>
-                <div className="whitespace-pre-wrap text-[13.5px]">{m.body}</div>
-              </li>
-            ))}
-          </ol>
-          <ReplyBox
-            key={item.key}
-            status={thread.status}
-            onReply={onReply}
-            onToggleStatus={() => onSetStatus(thread.status === 'open' ? 'resolved' : 'open')}
-          />
-        </>
       )}
       {confirming && (
         <DeleteDialog
@@ -328,7 +396,14 @@ export function CommentsSidebar({
   onSetStatus,
   onEdit,
   onDelete,
+  authorName = '',
+  canStep = false,
+  onStep,
 }: {
+  /** True when at least one open thread has a marker; Previous/Next are disabled otherwise. */
+  canStep?: boolean;
+  /** Opens the previous/next open thread (in marker order) from the shown one; App owns the order and the reveal. */
+  onStep?: (direction: 'next' | 'previous') => void;
   threads: ThreadItem[];
   selectedKey: string | null;
   onOpen: (key: string) => void;
@@ -341,8 +416,10 @@ export function CommentsSidebar({
   onSubmitDraft?: (body: string) => void;
   onReply?: (key: string, body: string) => void;
   onSetStatus?: (key: string, status: 'open' | 'resolved') => void;
-  /** Replaces the text of the thread's first message. */
-  onEdit?: (key: string, body: string) => void;
+  /** The current Settings author name; editing a message by anyone else asks first. */
+  authorName?: string;
+  /** Replaces the text of one message (0 = the first) of the thread. */
+  onEdit?: (key: string, messageIndex: number, body: string) => void;
   /** Removes the thread; the sidebar has already confirmed. */
   onDelete?: (key: string) => void;
 }) {
@@ -360,11 +437,14 @@ export function CommentsSidebar({
             onClose={onClose}
             onReply={(b) => onReply?.(selected.key, b)}
             onSetStatus={(st) => onSetStatus?.(selected.key, st)}
-            onEdit={(b) => onEdit?.(selected.key, b)}
+            onEdit={(i, b) => onEdit?.(selected.key, i, b)}
+            authorName={authorName}
             onDelete={() => onDelete?.(selected.key)}
+            canStep={canStep}
+            onStep={(d) => onStep?.(d)}
           />
         ) : (
-          <ThreadList threads={threads} onOpen={onOpen} onAdd={() => onAdd?.()} canAdd={canAdd} />
+          <ThreadList threads={threads} onOpen={onOpen} onAdd={() => onAdd?.()} canAdd={canAdd} canStep={canStep} onStep={(d) => onStep?.(d)} />
         )}
       </div>
     </aside>

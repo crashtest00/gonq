@@ -18,7 +18,9 @@ import {
   conflictDialog,
   connectDialog,
   settingsDialog,
+  signInDialog,
   repoPickerDialog,
+  reloadDialog,
   unsavedChangesDialog,
   branchChangeDialog,
 } from './dialogs/dialogs';
@@ -34,12 +36,12 @@ import { OutlineSidebar } from './components/OutlineSidebar';
 import { outlineOf } from '@gonq/editor/model/outline';
 import { CommentsSidebar } from './components/CommentsSidebar';
 import { isSshPath, remoteAccount, setConnectHandler } from '@gonq/editor/platform/remote';
-import { parseGithubPath, signOut as githubSignOut, type GithubDocument } from '@gonq/editor/platform/github';
+import { signOut as githubSignOut, type GithubDocument } from '@gonq/editor/platform/github';
 import { assertConnectAvailable } from '@gonq/editor/platform/connect';
-import { listThreads, threadKey } from '@gonq/editor/model/threads';
+import { listThreads, openThreadsByMarker, stepThreadKey, threadKey } from '@gonq/editor/model/threads';
 import { isCommentableAt, selectionRange, type ThreadTarget } from '@gonq/editor/model/newThread';
-import { parseCommentMarkers, deleteThread, editThreadMessage, normalizeAnchor } from '@gonq/editor/comment-threads';
-import { replyText, statusText } from '@gonq/editor/controllers/threadEdits';
+import { parseCommentMarkers, deleteThread, normalizeAnchor } from '@gonq/editor/comment-threads';
+import { editText, replyText, statusText } from '@gonq/editor/controllers/threadEdits';
 import { RawSwitch } from './components/RawSwitch';
 import { MarkdownEditor, type EditorHandle, type EditorSelection } from '@gonq/editor/editor/MarkdownEditor';
 import { type DocumentMeta } from '@gonq/editor/document/useDocument';
@@ -47,20 +49,17 @@ import { files as defaultFiles, type FileAccess } from '@gonq/editor/platform/fi
 import { useDocumentController } from '@gonq/editor/controllers/document';
 import { pickImage } from '@gonq/editor/platform/images';
 import { useGithubController } from '@gonq/editor/controllers/github';
+import { useNavigatorFollow } from '@gonq/editor/controllers/navigatorFollow';
 import { ReadOnlyBanner } from './components/ReadOnlyBanner';
 import { listenOpenPaths, takePendingOpenPaths } from '@gonq/editor/platform/openPaths';
 import { FolderSidebar } from './components/FolderSidebar';
 import { GonqHome } from './components/GonqHome';
 import { pickFolder } from '@gonq/editor/platform/folders';
-
-function parentDir(path: string): string | null {
-  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  if (i < 0) return null;
-  return i === 0 ? path.slice(0, 1) : path.slice(0, i);
-}
+import { setLinkErrorHandler } from '@gonq/editor/editor/openLink';
 
 export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => setLinkErrorHandler(setError), []);
   // A remote save slower than a second says where it is going; an in-place save says it was not atomic.
   const [savingTo, setSavingTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,6 +70,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     files,
     confirmUnsaved: (name) => openDialog(unsavedChangesDialog, { name }),
     confirmConflict: (conflict) => openDialog(conflictDialog, conflict),
+    confirmReload: (name) => openDialog(reloadDialog, { name }),
     commitGithub: (...args) => commitGithubRef.current!(...args),
     onError: setError,
     onNotice: setNotice,
@@ -92,7 +92,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     onError: setError,
     onNotice: setNotice,
     onRepoChosen: () => {
-      folderChosen.current = true;
       setOutlineOpen(false);
       setFolderOpen(true);
     },
@@ -105,8 +104,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  // Once the user picks a folder with Open Folder…, opening documents no longer moves the Project folder.
-  const folderChosen = useRef(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ target: ThreadTarget; text: string; anchor?: string } | null>(null);
   const [tableTarget, setTableTarget] = useState<TableTarget | null>(null);
@@ -118,6 +115,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [theme, setThemeChoice] = useTheme(useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []));
   // Dialogs are opened through openDialog and shown by <DialogHost/>; see dialogs/dialogs.tsx.
   const threads = useMemo(() => (meta === null ? [] : listThreads(text)), [meta, text]);
+  const canStepThreads = useMemo(() => meta !== null && openThreadsByMarker(text).length > 0, [meta, text]);
   const outline = useMemo(() => (outlineOpen && meta !== null ? outlineOf(text) : []), [outlineOpen, meta, text]);
 
   useEffect(() => {
@@ -127,15 +125,18 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       live = false;
     };
   }, []);
-  // Without an explicit folder, the Project folder follows the open document's parent directory.
   const docPath = meta?.path ?? null;
-  useEffect(() => {
-    if (docPath === null || folderChosen.current) return;
-    // A remote document's parent is not on the allow-list; the remote root comes from the Connect flow.
-    if (isSshPath(docPath) || parseGithubPath(docPath) !== null) return;
-    const parent = parentDir(docPath);
-    if (parent !== null) setFolder(parent);
-  }, [docPath]);
+  // The navigator follows the active tab: its folder or repository and branch, with the file revealed.
+  const reveal = useNavigatorFollow({
+    session,
+    folder,
+    repo,
+    showFolder: (f) => {
+      setFolder(f);
+      setRepo(null);
+    },
+    showRepo: setRepo,
+  });
   const launchError = useRef<string | null>(null);
   // Switching tabs: the comments sidebar goes back to All threads.
   useEffect(() => {
@@ -192,11 +193,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
         setError(null);
         setDraft(null);
         setSelection(null);
-        editor.current?.collapse();
-        if (created) {
-          setSelectedKey(created.key);
-          revealThread(next, created.thread.id, created.ordinal);
-        }
+        if (created) setSelectedKey(created.key);
       } catch (e) {
         failed(e);
       }
@@ -209,7 +206,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined || body.trim() === '') return;
       try {
-        editor.current?.setText(replyText(text, item, authorName, body));
+        editor.current?.setText(replyText(text, item, authorName, body), { id: item.thread.id, ordinal: item.ordinal });
         setError(null);
       } catch (e) {
         failed(e);
@@ -223,7 +220,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined) return;
       try {
-        editor.current?.setText(statusText(text, item, status));
+        editor.current?.setText(statusText(text, item, status), { id: item.thread.id, ordinal: item.ordinal });
         setError(null);
       } catch (e) {
         failed(e);
@@ -233,11 +230,12 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   );
 
   const edit = useCallback(
-    (key: string, body: string) => {
+    (key: string, messageIndex: number, body: string) => {
       const item = threads.find((t) => t.key === key);
       if (item === undefined || body.trim() === '') return;
       try {
-        editor.current?.setText(editThreadMessage(text, { id: item.thread.id, ordinal: item.ordinal }, body.trim()));
+        const ref = { id: item.thread.id, ordinal: item.ordinal };
+        editor.current?.setText(editText(text, item, messageIndex, body), ref);
         setError(null);
       } catch (e) {
         failed(e);
@@ -251,7 +249,8 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined) return;
       try {
-        editor.current?.setText(deleteThread(text, { id: item.thread.id, ordinal: item.ordinal }));
+        const at = parseCommentMarkers(text).get(item.thread.id)?.[item.ordinal]?.from;
+        editor.current?.setText(deleteThread(text, { id: item.thread.id, ordinal: item.ordinal }), at);
         setError(null);
         setSelectedKey(null);
       } catch (e) {
@@ -293,7 +292,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       doc.openKnownPath(path, fromRecents, (github) => {
         // Reopening a GitHub recent shows its repository and branch in the navigator.
         setRepo((r) => (r !== null && r.owner === github.owner && r.repo === github.repo && r.branch === github.branch ? r : { owner: github.owner, repo: github.repo, branch: github.branch }));
-        folderChosen.current = true;
         setFolderOpen(true);
       }),
     [doc.openKnownPath],
@@ -380,7 +378,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     try {
       const picked = await pickFolder();
       if (picked === null) return;
-      folderChosen.current = true;
       setFolder(picked);
       setRepo(null);
       setError(null);
@@ -443,14 +440,16 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const authorNameRef = useRef(authorName);
   authorNameRef.current = authorName;
   const saveAuthor = useCallback(async (n: string) => setAuthor(await setAuthorName(n)), []);
-  // The sign-in handler itself (ensureSignedIn, one dialog at a time) lives in useGithubController; this opens the Settings dialog it asks for.
-  signInRef.current = (): Promise<boolean> => {
-    if (singles.current.has(settingsDialog.id)) return Promise.resolve(false);
-    singles.current.add(settingsDialog.id);
-    const asked = openDialog(settingsDialog, { authorName: authorNameRef.current, onSave: saveAuthor, startSignIn: true, onSignOut: doGithubSignOut });
-    void asked.finally(() => singles.current.delete(settingsDialog.id));
+  // The sign-in dialog is single: asking again while it is open does nothing (false), so a second Open Repo neither stacks it nor continues.
+  const openSignIn = useCallback((): Promise<boolean> => {
+    if (singles.current.has(signInDialog.id)) return Promise.resolve(false);
+    singles.current.add(signInDialog.id);
+    const asked = openDialog(signInDialog, {});
+    void asked.finally(() => singles.current.delete(signInDialog.id));
     return asked;
-  };
+  }, []);
+  // The sign-in handler itself (ensureSignedIn) lives in useGithubController; this opens the dialog it asks for.
+  signInRef.current = openSignIn;
   // A save or a folder expand that needs a login waits on the Connect dialog, then runs again.
   const connectPending = useRef(new Map<string, Promise<boolean>>());
   useEffect(() => {
@@ -465,7 +464,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     });
   }, [requestConnect]);
   const openedRemoteFolder = useCallback((uri: string) => {
-    folderChosen.current = true;
     setFolder(uri);
     setRepo(null);
     setError(null);
@@ -479,10 +477,24 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     singles.current.add(dialog.id);
     void openDialog(dialog, props).finally(() => singles.current.delete(dialog.id));
   }, []);
-  const openPrefs = useCallback(
-    () => openSingle(settingsDialog, { authorName, onSave: saveAuthor, onSignOut: doGithubSignOut }),
-    [openSingle, authorName, saveAuthor, doGithubSignOut],
-  );
+  // Settings > GitHub > Sign In closes Settings (the host shows one dialog at a time), signs in in its own dialog, then reopens Settings.
+  const openPrefs = useCallback(() => {
+    if (singles.current.has(settingsDialog.id)) return;
+    singles.current.add(settingsDialog.id);
+    void (async () => {
+      try {
+        let name = authorName;
+        for (;;) {
+          const result = await openDialog(settingsDialog, { authorName: name, onSave: saveAuthor, onSignOut: doGithubSignOut });
+          if (result.signIn === null) return;
+          name = result.signIn;
+          await openSignIn();
+        }
+      } finally {
+        singles.current.delete(settingsDialog.id);
+      }
+    })();
+  }, [authorName, saveAuthor, openSignIn, doGithubSignOut]);
   const undo = useCallback(() => editor.current?.undo(), []);
   const redo = useCallback(() => editor.current?.redo(), []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -519,6 +531,8 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     openDialog,
     save: () => void doc.save(),
     saveAs: () => void doc.saveAs(),
+    exportClean: () => void doc.exportClean(),
+    reload: () => void doc.reload((t) => editor.current?.replaceText(t)),
     isGithubTab: meta?.github !== undefined,
     readOnly: readOnlyPull !== null,
     commit: () => void doc.save(),
@@ -578,8 +592,10 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
           <FolderSidebar
             folder={folder}
             repo={repo}
+            reveal={reveal}
             createdBranches={gh.createdBranches.filter((b) => b.owner === repo?.owner && b.repo === repo?.repo).map((b) => b.branch)}
             refreshSignal={gh.navRefresh}
+            onRepoRefreshed={(at) => void doc.reloadChangedGithubTabs(at, (t) => editor.current?.replaceText(t))}
             onBranchChange={(branch) => void gh.changeBranch(branch)}
             onCreateBranch={gh.openCreateBranch}
             recents={recents}
@@ -594,7 +610,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {readOnlyPull !== null && <ReadOnlyBanner pull={readOnlyPull} />}
-          {meta !== null && <EditToolbar onSave={() => void saveCommand?.run?.(commandContext)} canSave={saveCommand?.enabled?.(commandContext) ?? true} canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo} onFormat={(f, url) => editor.current?.format(f, url)} />}
+          {meta !== null && <EditToolbar onSave={() => void saveCommand?.run?.(commandContext)} canSave={saveCommand?.enabled?.(commandContext) ?? true} onReload={() => commandContext.reload()} canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo} onFormat={(f, url) => editor.current?.format(f, url)} />}
           {meta !== null && tableTarget !== null && (
             <TableToolbar
               target={tableTarget}
@@ -663,6 +679,13 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
               openThread(key);
             }}
             onClose={() => setSelectedKey(null)}
+            canStep={canStepThreads}
+            onStep={(direction) => {
+              const key = stepThreadKey(textRef.current, selectedKey, direction);
+              if (key === null) return;
+              setDraft(null);
+              openThread(key);
+            }}
             draft={draft === null ? null : { anchor: draft.anchor }}
             canAdd={meta !== null && readOnlyPull === null && (liveSelection !== null || canAddAtCursor)}
             onAdd={addComment}
@@ -671,6 +694,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
             onReply={reply}
             onSetStatus={setStatus}
             onEdit={edit}
+            authorName={authorName}
             onDelete={remove}
           />
           </ResizablePane>

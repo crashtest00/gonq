@@ -1,6 +1,6 @@
 /**
  * The mobile GitHub sign-in screen (M-17), on the shared useSignInController: idle Start, starting, waiting (code,
- * Copy code, address with Copy address, Open github.com/login/device), approved (Done, session-only notice), denied,
+ * Copy code, Open github.com/login/device with the address as a link under it), approved (Done, session-only notice), denied,
  * expired and failed (Try again), and the signed-in @login view. Strings and roles follow the desktop
  * GitHubSignInPanel verbatim; only the layout is mobile. Exports githubSignInScreen for the navigator and
  * useSignInPrompt, the sign-in dialog of the GitHub provider, so ensureSignedIn can send the user here.
@@ -148,13 +148,9 @@ export function GitHubSignIn() {
           </code>
           <Copyable label="Copy code" value={step.start.user_code} copy={copy} />
         </div>
-        <div style={{ ...row, color: 'var(--muted-foreground)' }}>
-          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{step.start.verification_uri}</span>
-          <Copyable label="Copy address" value={step.start.verification_uri} copy={copy} />
-        </div>
         {step.openFailed !== null && (
           <p role="alert" style={alertText}>
-            Could not open the browser ({step.openFailed}). Open the address above yourself and type the code.
+            Could not open the browser ({step.openFailed}). Open the link below yourself and type the code.
           </p>
         )}
         <p role="status" style={muted}>
@@ -163,6 +159,19 @@ export function GitHubSignIn() {
         <button type="button" className="m-tap m-tap-primary" onClick={() => void openBrowser()}>
           Open github.com/login/device
         </button>
+        <span style={{ color: 'var(--muted-foreground)' }}>or paste this link into your browser</span>
+        <a
+          href={step.start.verification_uri}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: 'var(--muted-foreground)', overflowWrap: 'anywhere' }}
+          onClick={(e) => {
+            e.preventDefault();
+            void openBrowser();
+          }}
+        >
+          {step.start.verification_uri}
+        </a>
         <button type="button" className="m-tap" style={outline} onClick={cancel}>
           Cancel
         </button>

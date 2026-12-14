@@ -32,7 +32,16 @@ test('table bar buttons are at least 44x44 and the bar never clips the page', as
   await page.getByRole('button', { name: 'Table', exact: true }).tap();
   const bar = page.getByRole('toolbar', { name: 'Table' });
   const buttons = await size(bar.getByRole('button'));
-  expect(buttons).toHaveLength(12);
+  expect(buttons).toHaveLength(13);
+  // 13 = Save, Reload (file.reload, added in #325), the labelled "Formatting toolbar" button, and the 10 table actions.
+  const names = await bar.getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  expect(names.slice(0, 3)).toEqual(['Save', 'Reload', 'Formatting toolbar']);
+  expect(names).toHaveLength(13);
+  // "Formatting toolbar" shows the text "Format" beside its chevron, so it is meant to be wider than the icon-only buttons (78 px on the Pixel 7 profile) and still >= 44x44.
+  const format = (await size(bar.getByRole('button', { name: 'Formatting toolbar' })))[0];
+  expect(format.w).toBeGreaterThan(44);
+  expect(format.h).toBeGreaterThanOrEqual(44);
+  expect(await bar.getByRole('button', { name: 'Formatting toolbar' }).innerText()).toBe('Format');
   for (const b of buttons) {
     expect(b.w).toBeGreaterThanOrEqual(44);
     expect(b.h).toBeGreaterThanOrEqual(44);

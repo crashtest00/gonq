@@ -1,4 +1,7 @@
-/** Where a new comment thread may go: isCommentableAt and selectionRange (a selection inside one block, or a bare caret). */
+/**
+ * Where a new comment thread may go: isCommentableAt and selectionRange (a selection inside one block, or a bare caret).
+ * Paragraphs, list items and ATX/setext headings take a thread; code, tables, HTML, thematic breaks and front matter do not.
+ */
 import { fencedCodeRanges, parseCommentMarkers } from '../comment-threads';
 
 /** Where a new thread goes: a selection (its text becomes the anchor) or a bare cursor. */
@@ -10,9 +13,10 @@ const THEMATIC_BREAK = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 /**
- * Whether a cursor at `offset` sits in a paragraph or list/task item: text a
- * marker can live in. Headings, code, tables, HTML and blank space are not.
- * A line-level reading of the source, which is all a bare caret has.
+ * Whether a cursor at `offset` sits in a paragraph, list/task item or heading (ATX, or a setext
+ * heading's text or underline line): text a marker can live in. Thematic breaks, front matter,
+ * code, tables, HTML and blank space are not. A line-level reading of the source, which is all a
+ * bare caret has.
  */
 export function isCommentableAt(text: string, offset: number): boolean {
   if (offset < 0 || offset > text.length) return false;
@@ -47,11 +51,17 @@ export function isCommentableAt(text: string, offset: number): boolean {
   const first = lines[0];
   if (/^( {4}|\t)/.test(first) && !/^\s*([-*+]|\d+[.)])\s/.test(first)) return false; // indented code
   if (/^\s{0,3}<[!?/a-zA-Z]/.test(first)) return false; // HTML block
-  if (ATX_HEADING.test(content(line).trim()) || THEMATIC_BREAK.test(content(line))) return false;
-  if (lines.length > 1 && SETEXT_UNDERLINE.test(lines[lines.length - 1])) return false;
+  const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(---|\.\.\.)[ \t]*(\r?\n|$)/.exec(text);
+  if (frontMatter && offset <= frontMatter[0].length - frontMatter[2].length) return false;
   if (lines.length > 1 && lines[1].includes('-') && TABLE_DELIMITER.test(lines[1]) && lines.some((l) => l.includes('|'))) {
     return false; // table
   }
+  // A setext heading: text line(s), then an underline. Either kind of line takes a thread.
+  const last = content(lines[lines.length - 1]);
+  const above = content(lines[lines.length - 2] ?? '');
+  const plainText = (l: string) => l.trim() !== '' && !ATX_HEADING.test(l.trim()) && !THEMATIC_BREAK.test(l) && !SETEXT_UNDERLINE.test(l);
+  if (lines.length > 1 && SETEXT_UNDERLINE.test(last) && plainText(above) && !THEMATIC_BREAK.test(content(first))) return true;
+  if (THEMATIC_BREAK.test(content(line))) return false;
   return true;
 }
 

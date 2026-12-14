@@ -78,6 +78,8 @@ test('the Outline button opens a drawer that lists headings and jumps to one', a
   await page.locator('.cm-content').click();
   await page.keyboard.type('# Top');
   await page.keyboard.press('Enter');
+  // Wait for the Enter to land before typing on. The Pixel 7 profile has an Android user agent, so CodeMirror holds an Enter keydown back (observer.delayAndroidKey) and applies it later; text typed in that window is merged into the first line ("# Top## Next") when the machine is loaded.
+  await expect(page.locator('.cm-content .cm-line')).toHaveCount(2);
   await page.keyboard.type('## Next');
   const button = page.getByRole('button', { name: 'Document outline' });
   expect((await sizes(button))[0].w).toBeGreaterThanOrEqual(44);

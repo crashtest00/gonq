@@ -2,12 +2,14 @@
  * The GitHub repository navigator's logic, shared by the desktop RepoNavigator and the mobile repo screen: useRepoTree
  * (lazy folder listings, expanded folders, "Show more" counts, and Refresh that re-lists the root and the expanded
  * folders in place, keeps the rows when a re-list fails and falls back to the default branch when the open branch was
- * deleted), useBranchList (the paged branch list plus this session's branches), filterBranches, describeError (the
- * wording of every listing error) and errorParts. Renders nothing: each shell draws the rows.
+ * deleted, and tells `onRefreshed` once a refresh listed everything, so the shell can reload the open tabs of that
+ * repository and branch that changed on GitHub), useBranchList (the paged branch list plus this session's branches), filterBranches, describeError (the
+ * wording of every listing error) and errorParts. `reveal` (from controllers/navigatorFollow) expands and lists the folders above the open file, on this root or once a new root has loaded. Renders nothing: each shell draws the rows.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ListDirectoryError, listFolderPage, type FolderEntry } from '../platform/folders';
 import { githubPath, listBranches, parseGithubPath, toGitHubError } from '../platform/github';
+import type { RevealTarget } from './navigatorFollow';
 
 /** The repository and branch the navigator shows. */
 export interface RepoState {
@@ -112,15 +114,23 @@ export function useBranchList(owner: string, repo: string, extra: string[], refr
 
 export type Listing = { state: 'loading' } | { state: 'ok'; entries: FolderEntry[]; truncated: boolean } | { state: 'error'; error: unknown };
 
+/** Whether the reveal's folders belong to the repository and branch `at` (an empty reveal always does). */
+const revealsRoot = (reveal: RevealTarget, at: { owner: string; repo: string; branch: string }): boolean =>
+  reveal.paths.every((p) => {
+    const g = parseGithubPath(p);
+    return g !== null && g.owner === at.owner && g.repo === at.repo && g.branch === at.branch;
+  });
+
 /** The github:// path of the repository's root folder on the current branch. */
 export const rootPath = (repo: RepoState): string => githubPath({ ...repo, path: '' });
 
 /**
  * The folder tree of `repo`. Switching branch reloads it and keeps only the expanded folders that exist on the new
  * branch. `refresh()` (or `refreshSignal` changing) re-lists in place; `onBranchChange` is called only with the
- * default branch, when a refresh finds the open branch deleted.
+ * default branch, when a refresh finds the open branch deleted. `onRefreshed` is called with the shown repository and
+ * branch after a refresh that re-listed everything without an error (never on the first load or a branch change).
  */
-export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) => void, refreshSignal = 0) {
+export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) => void, refreshSignal = 0, onRefreshed?: (repo: RepoState) => void, reveal: RevealTarget | null = null) {
   const root = rootPath(repo);
   const [listings, setListings] = useState<Map<string, Listing>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -138,6 +148,13 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
   const loadedRoot = useRef(root);
   const onBranchChangeRef = useRef(onBranchChange);
   onBranchChangeRef.current = onBranchChange;
+  const onRefreshedRef = useRef(onRefreshed);
+  onRefreshedRef.current = onRefreshed;
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  // The reveal whose folders the (re)load effect already took up, so the reveal effect does not repeat it.
+  const takenReveal = useRef<number | null>(null);
+  const firstLoad = useRef(true);
   const branchRef = useRef(repo.branch);
   branchRef.current = repo.branch;
 
@@ -184,6 +201,14 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
     // Expanded folders are remembered by their path in the repository; the branch is part of a github:// path.
     const at = parseGithubPath(root)!;
     const keep = new Set([...expandedRef.current].map((p) => githubPath({ ...at, path: parseGithubPath(p)?.path ?? '' })));
+    // Folders to reveal for a tab on this very repository and branch are loaded with the root.
+    const wanted = revealRef.current;
+    const initial = firstLoad.current;
+    firstLoad.current = false;
+    if (wanted !== null && (loadedRoot.current !== root || initial) && takenReveal.current !== wanted.key && revealsRoot(wanted, at)) {
+      takenReveal.current = wanted.key;
+      for (const p of wanted.paths) keep.add(p);
+    }
     // A refresh keeps the rows on screen and swaps in the new listings; a new branch starts empty.
     const quiet = loadedRoot.current === root;
     loadedRoot.current = root;
@@ -194,6 +219,7 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
       setListings(new Map());
       setShown(new Map());
     }
+    const refreshing = busyRef.current;
     const finishRefresh = (error: unknown) => {
       if (!busyRef.current) return;
       busyRef.current = false;
@@ -240,6 +266,7 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
       }
       setExpanded(survivors);
       finishRefresh(failedFolder);
+      if (refreshing && failedFolder === null) onRefreshedRef.current?.({ owner: at.owner, repo: at.repo, branch: at.branch });
     })().catch(() => finishRefresh(null));
   }, [root, load, refreshKey]);
 
@@ -256,6 +283,24 @@ export function useRepoTree(repo: RepoState, onBranchChange: (branch: string) =>
     },
     [load],
   );
+
+  // A reveal on an already loaded root: expand the folders above the file, listing those not listed yet, top-down.
+  useEffect(() => {
+    if (reveal === null || takenReveal.current === reveal.key) return;
+    takenReveal.current = reveal.key;
+    if (!revealsRoot(reveal, parseGithubPath(root)!) || reveal.paths.length === 0) return;
+    const gen = generation.current;
+    setExpanded((prev) => new Set([...prev, ...reveal.paths]));
+    void (async () => {
+      for (const path of reveal.paths) {
+        if (listingsRef.current.get(path)?.state !== 'ok') {
+          const l = await load(path);
+          if (gen !== generation.current || revealRef.current?.key !== reveal.key) return;
+          if (l.state === 'error') return;
+        }
+      }
+    })();
+  }, [reveal, root, load]);
 
   const retry = useCallback((path: string) => void load(path), [load]);
   const showMore = useCallback((path: string) => setShown((prev) => new Map(prev).set(path, (prev.get(path) ?? ROW_CHUNK) + ROW_CHUNK)), []);

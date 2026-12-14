@@ -17,6 +17,8 @@ export default {
         accent: { DEFAULT: 'var(--accent)', foreground: 'var(--accent-foreground)' },
         'primary-text': { DEFAULT: 'var(--primary-text)' },
         'on-accent': 'var(--on-accent)',
+        'row-hover': 'var(--row-hover)',
+        'row-selected': { DEFAULT: 'var(--row-selected)', foreground: 'var(--row-selected-foreground)' },
         scrim: 'var(--scrim)',
         border: 'var(--border)',
         'muted-foreground': 'var(--muted-foreground)',
