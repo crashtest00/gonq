@@ -9,6 +9,7 @@
  * document via the editor handle; failures go to the global banner. CommentsButton is the top-bar Comments button (outside the command registry).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { parseCommentMarkers } from '@gonq/editor/comment-threads';
 import { SAVE_KEYS, SAVE_TIP, saveKeyProps, useOnce } from '@gonq/editor/controllers/commentBox';
 import { deleteText, editText, replyText, statusText } from '@gonq/editor/controllers/threadEdits';
 import { listThreads, preview, relativeTime, type ThreadItem } from '@gonq/editor/model/threads';
@@ -242,10 +243,13 @@ export function CommentsSheet() {
   const selected = selectedKey === null ? undefined : threads.find((t) => t.key === selectedKey);
   const inThread = draft === null && selected !== undefined;
 
-  const edit = (make: (item: ThreadItem) => string) => {
+  const edit = (make: (item: ThreadItem) => string, removes = false) => {
     if (selected === undefined) return false;
     try {
-      editor.current?.setText(make(selected));
+      // The caret follows the thread's marker; a deleted thread's caret goes where its marker was.
+      const ref = { id: selected.thread.id, ordinal: selected.ordinal };
+      const at = removes ? parseCommentMarkers(text).get(ref.id)?.[ref.ordinal]?.from : undefined;
+      editor.current?.setText(make(selected), at ?? ref);
       setError(null);
       return true;
     } catch (e) {
@@ -267,7 +271,6 @@ export function CommentsSheet() {
       const created = listThreads(next).find((t) => !before.has(t.thread.id));
       setError(null);
       cancelDraft();
-      editor.current.collapse();
       if (created) openThread(created.key);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -293,7 +296,7 @@ export function CommentsSheet() {
           onSetStatus={(status) => edit((i) => statusText(text, i, status))}
           onEdit={(body) => body.trim() !== '' && edit((i) => editText(text, i, body))}
           onDelete={() => {
-            if (edit((i) => deleteText(text, i))) showList();
+            if (edit((i) => deleteText(text, i), true)) showList();
           }}
         />
       ) : (

@@ -194,11 +194,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
         setError(null);
         setDraft(null);
         setSelection(null);
-        editor.current?.collapse();
-        if (created) {
-          setSelectedKey(created.key);
-          revealThread(next, created.thread.id, created.ordinal);
-        }
+        if (created) setSelectedKey(created.key);
       } catch (e) {
         failed(e);
       }
@@ -211,7 +207,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined || body.trim() === '') return;
       try {
-        editor.current?.setText(replyText(text, item, authorName, body));
+        editor.current?.setText(replyText(text, item, authorName, body), { id: item.thread.id, ordinal: item.ordinal });
         setError(null);
       } catch (e) {
         failed(e);
@@ -225,7 +221,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined) return;
       try {
-        editor.current?.setText(statusText(text, item, status));
+        editor.current?.setText(statusText(text, item, status), { id: item.thread.id, ordinal: item.ordinal });
         setError(null);
       } catch (e) {
         failed(e);
@@ -239,7 +235,8 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined || body.trim() === '') return;
       try {
-        editor.current?.setText(editThreadMessage(text, { id: item.thread.id, ordinal: item.ordinal }, body.trim()));
+        const ref = { id: item.thread.id, ordinal: item.ordinal };
+        editor.current?.setText(editThreadMessage(text, ref, body.trim()), ref);
         setError(null);
       } catch (e) {
         failed(e);
@@ -253,7 +250,8 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       const item = threads.find((t) => t.key === key);
       if (item === undefined) return;
       try {
-        editor.current?.setText(deleteThread(text, { id: item.thread.id, ordinal: item.ordinal }));
+        const at = parseCommentMarkers(text).get(item.thread.id)?.[item.ordinal]?.from;
+        editor.current?.setText(deleteThread(text, { id: item.thread.id, ordinal: item.ordinal }), at);
         setError(null);
         setSelectedKey(null);
       } catch (e) {
