@@ -141,7 +141,7 @@ export function useSignInController({ onApproved }: { onApproved?: () => void } 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- poll/approve only touch refs and setStep
   }, [waiting]);
 
-  /** Copies the user code or address; rejects if the clipboard refuses. */
+  /** Copies the user code; rejects if the clipboard refuses. */
   const copy = (text: string) => copyText(text);
 
   const openBrowser = async () => {

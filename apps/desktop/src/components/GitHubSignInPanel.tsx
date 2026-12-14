@@ -120,7 +120,7 @@ export function GitHubSignInPanel({
           </div>
           {step.openFailed !== null && (
             <p role="alert" className="m-0 mb-3 text-[13px] text-destructive">
-              Could not open the browser ({step.openFailed}). Open the address below yourself and type the code.
+              Could not open the browser ({step.openFailed}). Open the link below yourself and type the code.
             </p>
           )}
           <p role="status" className="m-0 mb-4 flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -135,12 +135,13 @@ export function GitHubSignInPanel({
               Open github.com/login/device
             </button>
           </div>
-          <p className="m-0 mt-3 text-right text-[12px]">
+          <p className="m-0 mt-3 text-right text-[12px] text-muted-foreground">
+            <span>or paste this link into your browser: </span>
             <a
               href={step.start.verification_uri}
               target="_blank"
               rel="noreferrer"
-              className="break-all text-muted-foreground underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="break-all underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={(e) => {
                 e.preventDefault();
                 void openBrowser();

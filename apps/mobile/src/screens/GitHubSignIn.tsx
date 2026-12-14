@@ -150,7 +150,7 @@ export function GitHubSignIn() {
         </div>
         {step.openFailed !== null && (
           <p role="alert" style={alertText}>
-            Could not open the browser ({step.openFailed}). Open the address below yourself and type the code.
+            Could not open the browser ({step.openFailed}). Open the link below yourself and type the code.
           </p>
         )}
         <p role="status" style={muted}>
@@ -159,6 +159,7 @@ export function GitHubSignIn() {
         <button type="button" className="m-tap m-tap-primary" onClick={() => void openBrowser()}>
           Open github.com/login/device
         </button>
+        <span style={{ color: 'var(--muted-foreground)' }}>or paste this link into your browser</span>
         <a
           href={step.start.verification_uri}
           target="_blank"
