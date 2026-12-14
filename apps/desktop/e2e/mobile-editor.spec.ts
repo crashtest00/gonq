@@ -47,7 +47,7 @@ test('Raw switch shows the markers and back', async ({ page }) => {
 test('accessory bar buttons are at least 44x44 and the bar never clips the page', async ({ page }) => {
   await newDocument(page);
   const buttons = await size(page.getByRole('toolbar', { name: 'Editing' }).getByRole('button'));
-  expect(buttons).toHaveLength(12);
+  expect(buttons).toHaveLength(13);
   const save = await size(page.getByRole('toolbar', { name: 'Editing' }).getByRole('button', { name: 'Save' }));
   expect(save).toHaveLength(1);
   expect(save[0].w).toBeGreaterThanOrEqual(44);

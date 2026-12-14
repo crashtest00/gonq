@@ -45,13 +45,14 @@ for (const scheme of ['light', 'dark'] as const) {
     // Samples the glyph centre (where the text is drawn, not the box) and the computed indent on every frame.
     const sample = (n: number) =>
       page.evaluate(async (i) => {
-        const el = document.querySelectorAll('.cm-thread-marker')[i];
-        const r = document.createRange();
-        r.selectNodeContents(el);
-        const line = el.closest('.cm-line')!;
         const out: { x: number; y: number; indent: string; hover: boolean }[] = [];
         for (let f = 0; f < 30; f++) {
           await new Promise((res) => requestAnimationFrame(res));
+          // Re-queried every frame: the tap marks the thread active, which makes CodeMirror re-create the marker element.
+          const el = document.querySelectorAll('.cm-thread-marker')[i];
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const line = el.closest('.cm-line')!;
           const b = r.getBoundingClientRect();
           const l = line.getBoundingClientRect();
           // Relative to the line, so scrolling the editor when the Comments sheet opens does not count as movement.
