@@ -1,6 +1,6 @@
 /**
  * useDocumentController: the document session shared by every shell (desktop today, mobile next). Owns the
- * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Reload (and reloadChangedGithubTabs, the navigator Refresh's reload of open GitHub tabs that changed on the branch), the unsaved-changes
+ * open tabs (useDocument), New, Open, Open from a recent or the navigator, Save, Save As, Export Clean, Reload (and reloadChangedGithubTabs, the navigator Refresh's reload of open GitHub tabs that changed on the branch), the unsaved-changes
  * guard on closing a tab or the window (platform/lifecycle.ts) and the save-conflict decision (the check itself is in platform/files.ts, ssh and local:// by version, plain files by content). It renders no
  * dialogs: the shell injects `confirmUnsaved`, `confirmReload` and `confirmConflict` as async callbacks and shows banners from
  * `onError` / `onNotice` / `onSaving`. GitHub commits stay with the shell (`commitGithub`).
@@ -12,6 +12,7 @@ import { GitHubError, ensureSignedIn, parseGithubPath, type GithubDocument } fro
 import { guardClose } from '../platform/lifecycle';
 import { isLocalPath } from '../platform/local';
 import { RemoteConflictError, RemoteFileError, isSshPath, remoteHost } from '../platform/remote';
+import { stripCommentSyntax } from '../comment-threads';
 import { normalizeEol } from '../document/eol';
 import { pathExists } from '../platform/folders';
 import { addRecent, allowRecentDocument, listRecents, removeRecent, type RecentDocument } from '../platform/recents';
@@ -137,6 +138,28 @@ export function useDocumentController(options: DocumentControllerOptions) {
   const activeId = session.activeId;
   const save = useCallback(() => (activeId === null ? Promise.resolve(true) : write(activeId, false)), [write, activeId]);
   const saveAs = useCallback(() => (activeId === null ? Promise.resolve(true) : write(activeId, true)), [write, activeId]);
+
+  /**
+   * File > Export… > Clean: writes the active document without its comment syntax through Save As and leaves the tab alone
+   * (path, text and dirty state), since nothing here calls session.saved. Cancelling the dialog writes nothing.
+   */
+  const exportClean = useCallback(async (): Promise<boolean> => {
+    const tab = activeId === null ? null : session.peek(activeId);
+    if (tab === null) return false;
+    try {
+      // Refused before anything is written when the chosen file is one of the open tabs' files.
+      const saved = await files.saveDocumentAs(
+        { name: tab.meta.name, text: stripCommentSyntax(tab.text) },
+        (path) => session.peekTabs().some((t) => t.path === path),
+      );
+      if (saved === null) return false;
+      opts.current.onError(null);
+      return true;
+    } catch (e) {
+      failed(e);
+      return false;
+    }
+  }, [files, activeId, session.peek, session.peekTabs, failed]);
 
   /** Resolves true when it is fine to close tab `id`: clean, saved or discarded. Shows the tab while it asks. */
   const confirmTab = useCallback(
@@ -327,6 +350,7 @@ export function useDocumentController(options: DocumentControllerOptions) {
     hasDocument: session.meta !== null,
     save,
     saveAs,
+    exportClean,
     newFile,
     openFile,
     /** Closes the active tab (asking about unsaved changes); does nothing without one. */

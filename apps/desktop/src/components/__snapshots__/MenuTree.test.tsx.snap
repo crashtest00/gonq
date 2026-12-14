@@ -58,6 +58,19 @@ exports[`menu tree > document open, formatted, theme auto 1`] = `
         "disabled": false
       },
       {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": false,
+        "items": [
+          {
+            "kind": "item",
+            "label": "Clean",
+            "disabled": false
+          }
+        ]
+      },
+      {
         "kind": "item",
         "label": "Reload",
         "disabled": false
@@ -389,6 +402,13 @@ exports[`menu tree > no document 1`] = `
         "disabled": true
       },
       {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": true,
+        "items": []
+      },
+      {
         "kind": "item",
         "label": "Reload",
         "disabled": true
@@ -603,6 +623,19 @@ exports[`menu tree > raw mode on 1`] = `
         "label": "Save As…",
         "shortcut": "Ctrl+Shift+S",
         "disabled": false
+      },
+      {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": false,
+        "items": [
+          {
+            "kind": "item",
+            "label": "Clean",
+            "disabled": false
+          }
+        ]
       },
       {
         "kind": "item",
@@ -942,6 +975,19 @@ exports[`menu tree > table cell targeted 1`] = `
         "disabled": false
       },
       {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": false,
+        "items": [
+          {
+            "kind": "item",
+            "label": "Clean",
+            "disabled": false
+          }
+        ]
+      },
+      {
         "kind": "item",
         "label": "Reload",
         "disabled": false
@@ -1279,6 +1325,19 @@ exports[`menu tree > theme dark 1`] = `
         "disabled": false
       },
       {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": false,
+        "items": [
+          {
+            "kind": "item",
+            "label": "Clean",
+            "disabled": false
+          }
+        ]
+      },
+      {
         "kind": "item",
         "label": "Reload",
         "disabled": false
@@ -1614,6 +1673,19 @@ exports[`menu tree > undo and redo available 1`] = `
         "label": "Save As…",
         "shortcut": "Ctrl+Shift+S",
         "disabled": false
+      },
+      {
+        "kind": "submenu",
+        "label": "Export…",
+        "shortcut": "›",
+        "disabled": false,
+        "items": [
+          {
+            "kind": "item",
+            "label": "Clean",
+            "disabled": false
+          }
+        ]
       },
       {
         "kind": "item",
