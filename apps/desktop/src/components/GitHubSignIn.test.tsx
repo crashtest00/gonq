@@ -82,7 +82,8 @@ it('keeps the code and address visible when the browser cannot be opened', async
   expect(await screen.findByRole('alert')).toHaveTextContent('no browser');
   expect(screen.getByLabelText('User code')).toHaveTextContent('ABCD-1234');
   expect(screen.getByText('https://github.com/login/device')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'https://github.com/login/device' })).toBeInTheDocument();
 });
 
 it('says approved with the login once the poll resolves', async () => {

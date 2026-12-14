@@ -118,13 +118,9 @@ export function GitHubSignInPanel({
             </code>
             <Copyable label="Copy code" text={step.start.user_code} copy={copy} />
           </div>
-          <div className="mb-3 flex items-center justify-between gap-3 text-[12px] text-muted-foreground">
-            <span className="min-w-0 select-all break-all">{step.start.verification_uri}</span>
-            <Copyable label="Copy address" text={step.start.verification_uri} copy={copy} />
-          </div>
           {step.openFailed !== null && (
             <p role="alert" className="m-0 mb-3 text-[13px] text-destructive">
-              Could not open the browser ({step.openFailed}). Open the address above yourself and type the code.
+              Could not open the browser ({step.openFailed}). Open the address below yourself and type the code.
             </p>
           )}
           <p role="status" className="m-0 mb-4 flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -139,6 +135,20 @@ export function GitHubSignInPanel({
               Open github.com/login/device
             </button>
           </div>
+          <p className="m-0 mt-3 text-right text-[12px]">
+            <a
+              href={step.start.verification_uri}
+              target="_blank"
+              rel="noreferrer"
+              className="break-all text-muted-foreground underline outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={(e) => {
+                e.preventDefault();
+                void openBrowser();
+              }}
+            >
+              {step.start.verification_uri}
+            </a>
+          </p>
         </>
       );
       break;
