@@ -36,7 +36,7 @@ import { OutlineSidebar } from './components/OutlineSidebar';
 import { outlineOf } from '@gonq/editor/model/outline';
 import { CommentsSidebar } from './components/CommentsSidebar';
 import { isSshPath, remoteAccount, setConnectHandler } from '@gonq/editor/platform/remote';
-import { parseGithubPath, signOut as githubSignOut, type GithubDocument } from '@gonq/editor/platform/github';
+import { signOut as githubSignOut, type GithubDocument } from '@gonq/editor/platform/github';
 import { assertConnectAvailable } from '@gonq/editor/platform/connect';
 import { listThreads, openThreadsByMarker, stepThreadKey, threadKey } from '@gonq/editor/model/threads';
 import { isCommentableAt, selectionRange, type ThreadTarget } from '@gonq/editor/model/newThread';
@@ -49,17 +49,12 @@ import { files as defaultFiles, type FileAccess } from '@gonq/editor/platform/fi
 import { useDocumentController } from '@gonq/editor/controllers/document';
 import { pickImage } from '@gonq/editor/platform/images';
 import { useGithubController } from '@gonq/editor/controllers/github';
+import { useNavigatorFollow } from '@gonq/editor/controllers/navigatorFollow';
 import { ReadOnlyBanner } from './components/ReadOnlyBanner';
 import { listenOpenPaths, takePendingOpenPaths } from '@gonq/editor/platform/openPaths';
 import { FolderSidebar } from './components/FolderSidebar';
 import { GonqHome } from './components/GonqHome';
 import { pickFolder } from '@gonq/editor/platform/folders';
-
-function parentDir(path: string): string | null {
-  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  if (i < 0) return null;
-  return i === 0 ? path.slice(0, 1) : path.slice(0, i);
-}
 
 export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +90,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     onError: setError,
     onNotice: setNotice,
     onRepoChosen: () => {
-      folderChosen.current = true;
       setOutlineOpen(false);
       setFolderOpen(true);
     },
@@ -108,8 +102,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  // Once the user picks a folder with Open Folder…, opening documents no longer moves the Project folder.
-  const folderChosen = useRef(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ target: ThreadTarget; text: string; anchor?: string } | null>(null);
   const [tableTarget, setTableTarget] = useState<TableTarget | null>(null);
@@ -131,15 +123,18 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       live = false;
     };
   }, []);
-  // Without an explicit folder, the Project folder follows the open document's parent directory.
   const docPath = meta?.path ?? null;
-  useEffect(() => {
-    if (docPath === null || folderChosen.current) return;
-    // A remote document's parent is not on the allow-list; the remote root comes from the Connect flow.
-    if (isSshPath(docPath) || parseGithubPath(docPath) !== null) return;
-    const parent = parentDir(docPath);
-    if (parent !== null) setFolder(parent);
-  }, [docPath]);
+  // The navigator follows the active tab: its folder or repository and branch, with the file revealed.
+  const reveal = useNavigatorFollow({
+    session,
+    folder,
+    repo,
+    showFolder: (f) => {
+      setFolder(f);
+      setRepo(null);
+    },
+    showRepo: setRepo,
+  });
   const launchError = useRef<string | null>(null);
   // Switching tabs: the comments sidebar goes back to All threads.
   useEffect(() => {
@@ -295,7 +290,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
       doc.openKnownPath(path, fromRecents, (github) => {
         // Reopening a GitHub recent shows its repository and branch in the navigator.
         setRepo((r) => (r !== null && r.owner === github.owner && r.repo === github.repo && r.branch === github.branch ? r : { owner: github.owner, repo: github.repo, branch: github.branch }));
-        folderChosen.current = true;
         setFolderOpen(true);
       }),
     [doc.openKnownPath],
@@ -382,7 +376,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     try {
       const picked = await pickFolder();
       if (picked === null) return;
-      folderChosen.current = true;
       setFolder(picked);
       setRepo(null);
       setError(null);
@@ -469,7 +462,6 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     });
   }, [requestConnect]);
   const openedRemoteFolder = useCallback((uri: string) => {
-    folderChosen.current = true;
     setFolder(uri);
     setRepo(null);
     setError(null);
@@ -597,6 +589,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
           <FolderSidebar
             folder={folder}
             repo={repo}
+            reveal={reveal}
             createdBranches={gh.createdBranches.filter((b) => b.owner === repo?.owner && b.repo === repo?.repo).map((b) => b.branch)}
             refreshSignal={gh.navRefresh}
             onRepoRefreshed={(at) => void doc.reloadChangedGithubTabs(at, (t) => editor.current?.replaceText(t))}

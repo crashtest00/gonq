@@ -6,6 +6,7 @@
  * sheet ("Change branch?"). The commit conflict is the shared choice sheet (shell/dialogs.tsx, Cancel or Overwrite, both leave the tab unsaved). Create branch is a bottom sheet (screens/CreateBranchSheet.tsx, opened by the controller's createBranch dialog). Commit is a bottom sheet (screens/CommitSheet.tsx). Open PR is a pushed screen (screens/OpenPrScreen.tsx) whose promise resolves when it leaves the stack, by Cancel, Close or Back. Choosing a repository opens the navigator sheet (shell/folder's openSheet) on it, back on the screen the picker was opened from.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useNavigatorFollow, type RevealTarget } from '@gonq/editor/controllers/navigatorFollow';
 import { useGithubController, type CommitChoice, type CreateBranchDone, type GithubDialogs, type RepoPick } from '@gonq/editor/controllers/github';
 import { useSignInPrompt } from '../screens/GitHubSignIn';
 import { CommitSheet } from '../screens/CommitSheet';
@@ -22,6 +23,8 @@ import { useNavigator } from './StackNavigator';
 export type Github = ReturnType<typeof useGithubController> & {
   /** Resolves the picker's promise (and closes the picker screen); called by the picker screen. */
   finishPick(result: RepoPick): void;
+  /** The folders to expand above the file the navigator follows to (shared follow rule), for the repo and folder trees. */
+  reveal: RevealTarget | null;
 };
 
 const GithubContext = createContext<Github | null>(null);
@@ -82,6 +85,18 @@ export function GithubProvider({ children }: { children: ReactNode }) {
     onRepoChosen: () => folderRef.current.openSheet(),
   });
 
+  // The navigator follows the active tab (local, GitHub), also while the sheet is closed.
+  const reveal = useNavigatorFollow({
+    session,
+    folder: folder.folder,
+    repo: gh.repo,
+    showFolder: (f) => {
+      folder.showFolder(f);
+      gh.setRepo(null);
+    },
+    showRepo: gh.setRepo,
+  });
+
   // Save and Commit… on a GitHub tab commit through the controller.
   commitRef.current = gh.commitGithub;
 
@@ -116,7 +131,7 @@ export function GithubProvider({ children }: { children: ReactNode }) {
     setWarning(null);
   };
   return (
-    <GithubContext.Provider value={{ ...gh, finishPick }}>
+    <GithubContext.Provider value={{ ...gh, finishPick, reveal }}>
       {children}
       {committing !== null && (
         <CommitSheet

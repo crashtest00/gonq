@@ -4,7 +4,7 @@
  * sign-in handler (ensureSignedIn), Open Repo, Open PR, Create branch, Commit (with its conflict handling),
  * change branch with the unsaved-changes warning, and the navigator refresh signal. It renders no dialogs: the
  * shell injects each choice as an async callback (`GithubDialogs`) and shows banners from `onError` / `onNotice`.
- * The navigator's deleted-branch fallback ends in `changeBranch(defaultBranch)`, so it warns like any change.
+ * Which tab the navigator follows is controllers/navigatorFollow.ts. The navigator's deleted-branch fallback ends in `changeBranch(defaultBranch)`, so it warns like any change.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DocumentMeta, useDocument } from '../document/useDocument';
@@ -88,15 +88,6 @@ export function useGithubController(options: GithubControllerOptions) {
   const opensRef = useRef(opens);
   opensRef.current = opens;
   const readOnlyPull = opens.pullFor(meta?.github ?? null);
-
-  // Activating a GitHub tab shows its repository and branch in the navigator, even after Open Folder or Open Repo.
-  const ghOwner = meta?.github?.owner;
-  const ghRepo = meta?.github?.repo;
-  const ghBranch = meta?.github?.branch;
-  useEffect(() => {
-    if (ghOwner === undefined || ghRepo === undefined || ghBranch === undefined) return;
-    setRepo((r) => (r !== null && r.owner === ghOwner && r.repo === ghRepo && r.branch === ghBranch ? r : { owner: ghOwner, repo: ghRepo, branch: ghBranch }));
-  }, [session.activeId, ghOwner, ghRepo, ghBranch]);
 
   // One sign-in dialog at a time: a second request joins the first.
   const signInOpen = useRef<Promise<boolean> | null>(null);

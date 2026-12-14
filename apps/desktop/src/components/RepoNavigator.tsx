@@ -17,6 +17,7 @@ import {
   useRepoTree,
   type RepoState,
 } from '@gonq/editor/controllers/repoTree';
+import type { RevealTarget } from '@gonq/editor/controllers/navigatorFollow';
 
 export { BRANCH_RENDER_CAP, describeError };
 export type { RepoState };
@@ -150,6 +151,7 @@ export function RepoNavigator({
   onOpenFile,
   refreshSignal = 0,
   onRefreshed,
+  reveal = null,
 }: {
   repo: RepoState;
   currentPath: string | null;
@@ -162,8 +164,10 @@ export function RepoNavigator({
   refreshSignal?: number;
   /** Called after a refresh listed the tree without error (App reloads the open tabs that changed on GitHub). */
   onRefreshed?: (repo: RepoState) => void;
+  /** Folders to expand above the open file (controllers/navigatorFollow). */
+  reveal?: RevealTarget | null;
 }) {
-  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, onBranchChange, refreshSignal, onRefreshed);
+  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, onBranchChange, refreshSignal, onRefreshed, reveal);
 
   const renderLevel = (path: string, depth: number) => {
     const l = listings.get(path);

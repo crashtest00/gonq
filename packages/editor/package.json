@@ -11,6 +11,7 @@
     "./controllers/document": "./src/controllers/document.ts",
     "./controllers/folderListing": "./src/controllers/folderListing.ts",
     "./controllers/github": "./src/controllers/github.ts",
+    "./controllers/navigatorFollow": "./src/controllers/navigatorFollow.ts",
     "./controllers/repoTree": "./src/controllers/repoTree.ts",
     "./controllers/signIn": "./src/controllers/signIn.ts",
     "./controllers/threadEdits": "./src/controllers/threadEdits.ts",
