@@ -55,9 +55,11 @@ import { listenOpenPaths, takePendingOpenPaths } from '@gonq/editor/platform/ope
 import { FolderSidebar } from './components/FolderSidebar';
 import { GonqHome } from './components/GonqHome';
 import { pickFolder } from '@gonq/editor/platform/folders';
+import { setLinkErrorHandler } from '@gonq/editor/editor/openLink';
 
 export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => setLinkErrorHandler(setError), []);
   // A remote save slower than a second says where it is going; an in-place save says it was not atomic.
   const [savingTo, setSavingTo] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
