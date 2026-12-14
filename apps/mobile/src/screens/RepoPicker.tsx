@@ -10,7 +10,7 @@ import { listRepos, toGitHubError, type RepoSummary } from '@gonq/editor/platfor
 import { useGithub } from '../shell/github';
 import type { Screen } from '../shell/StackNavigator';
 
-const badge: CSSProperties = { flex: 'none', border: '1px solid var(--border)', borderRadius: 'var(--radius-control)', padding: '0 6px', fontSize: 11, color: 'var(--muted-foreground)' };
+const badge: CSSProperties = { flex: 'none', border: '1px solid var(--border)', borderRadius: 'var(--radius-control)', padding: '0 6px', fontSize: 11, color: 'var(--foreground)' };
 const note: CSSProperties = { margin: 0, padding: '0 var(--space-4)', color: 'var(--muted-foreground)' };
 
 export function RepoPicker() {
