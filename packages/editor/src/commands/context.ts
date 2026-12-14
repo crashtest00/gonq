@@ -27,6 +27,8 @@ export interface CommandContext {
   openDialog: typeof openDialog;
   save: Action;
   saveAs: Action;
+  /** Saves a copy of the active document without comment syntax through Save As; the tab itself is unchanged (File > Export… > Clean). */
+  exportClean: Action;
   /** Re-reads the active document from its source (asking first when it has unsaved changes); File > Reload. */
   reload: Action;
   /** The active tab is a GitHub file: Save (Ctrl+S) commits it. */

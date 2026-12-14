@@ -531,6 +531,7 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     openDialog,
     save: () => void doc.save(),
     saveAs: () => void doc.saveAs(),
+    exportClean: () => void doc.exportClean(),
     reload: () => void doc.reload((t) => editor.current?.replaceText(t)),
     isGithubTab: meta?.github !== undefined,
     readOnly: readOnlyPull !== null,

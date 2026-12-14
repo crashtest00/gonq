@@ -98,6 +98,7 @@ export function CommandHostProvider({ children }: { children: ReactNode }) {
     openDialog,
     save: () => void doc.save(),
     saveAs: () => void doc.saveAs(),
+    exportClean: () => void doc.exportClean(),
     reload: () => void doc.reload((t) => editor.current?.replaceText(t)),
     isGithubTab: session.meta?.github !== undefined,
     readOnly,

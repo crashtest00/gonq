@@ -88,6 +88,14 @@ Placement:
     inlineCodeRanges(doc)
     linkRanges(doc)
 
+Export:
+
+    stripCommentSyntax(doc)          -> doc without markers, thread blocks and the guidance block
+
+`stripCommentSyntax` (`strip.ts`) is what File > Export… > Clean writes. Everything else is kept
+character for character; markers inside fenced or inline code stay; a line the removal empties goes with its
+line break (plus one adjacent blank line, so no gap opens); an unreadable (malformed) comment stays, an orphaned block goes.
+
 All functions are pure: strings and plain objects in, strings and plain objects
 out. Nothing reads the filesystem or mutates its arguments.
 
@@ -200,6 +208,7 @@ timestamp.
 | `positions.ts` | Safe insertion offsets |
 | `document.ts` | Document-level operations, including edit and delete |
 | `guidance.ts` | The embedded note for AI agents |
+| `strip.ts` | `stripCommentSyntax`: the document without comment syntax |
 | `index.ts` | Barrel |
 | `editor/codemirror.ts` | Editor layer (CodeMirror changes for create/resolve/delete) — built and type-checked, not exported from the barrel |
 
