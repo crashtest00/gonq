@@ -1,4 +1,4 @@
-/** MarkdownEditor's comment-action caret: create / edit / reply / resolve put the caret right after the thread's marker (focused unless focusOnCommentAction=false), delete puts it where the marker was, and every scroll request is 'nearest' so a visible marker never moves the document. */
+/** MarkdownEditor's comment-action caret: create / edit / reply / resolve put the caret right after the thread's marker (focused unless focusOnCommentAction=false), delete puts it where the marker was, and every scroll request is 'nearest' so a visible marker never moves the document. Also covers markers in headings, table cells and list items, Raw and Formatted. The desktop Comments pane and the docked mobile sheet are layout siblings of the editor (they shrink its scroller, never overlay it), so the 20px yMargin is all "visible" needs. */
 import { render } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { createRef } from 'react';
@@ -12,10 +12,10 @@ const ID = 'c20260910143022a3f9c1';
 const BLOCK = `<!--\n@thread ${ID}\n@status open\n\n[User | 2026-09-10T14:30:22+02:00]\nWhy?\n-->`;
 const DOC = `# Title\n\nOne two [💬](#md-thread-${ID}) three four.\n\n${BLOCK}\n`;
 
-function mount(focusOnCommentAction?: boolean, text = DOC, readOnly = false) {
+function mount(focusOnCommentAction?: boolean, text = DOC, readOnly = false, raw = false) {
   const ref = createRef<EditorHandle>();
   render(
-    <MarkdownEditor ref={ref} tabId={1} text={text} raw={false} readOnly={readOnly} tabIds={[1]} onChange={() => {}} onSelection={() => {}} docPath={null} onOpenThread={() => {}} onTable={() => {}} onContextMenu={() => {}} focusOnCommentAction={focusOnCommentAction} />,
+    <MarkdownEditor ref={ref} tabId={1} text={text} raw={raw} readOnly={readOnly} tabIds={[1]} onChange={() => {}} onSelection={() => {}} docPath={null} onOpenThread={() => {}} onTable={() => {}} onContextMenu={() => {}} focusOnCommentAction={focusOnCommentAction} />,
   );
   const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!;
   view.contentDOM.blur();
@@ -85,3 +85,30 @@ it('every scroll request is nearest, so a visible marker does not scroll; openin
   expect(spy).toHaveBeenCalledTimes(4);
   for (const call of spy.mock.calls) expect(call[1]).toMatchObject({ y: 'nearest' });
 });
+
+const MARKER = `[💬](#md-thread-${ID})`;
+const inContext: Record<string, string> = {
+  'an ATX heading': `# Title ${MARKER}\n\n${BLOCK}\n`,
+  'a setext heading': `Title ${MARKER}\n=====\n\n${BLOCK}\n`,
+  'a table cell': `| A | B |\n| - | - |\n| one ${MARKER} | two |\n\n${BLOCK}\n`,
+  'a list item': `- first\n- second ${MARKER} item\n\n${BLOCK}\n`,
+};
+
+for (const raw of [false, true]) {
+  for (const [name, doc] of Object.entries(inContext)) {
+    it(`${raw ? 'Raw' : 'Formatted'}: edit, resolve and delete keep the caret at the marker inside ${name}`, () => {
+      for (const edit of [(t: string) => editThreadMessage(t, ref, 'Changed'), (t: string) => statusText(t, listThreads(t)[0], 'resolved')]) {
+        const { h, view } = mount(undefined, doc, false, raw);
+        h.setText(edit(doc), ref);
+        expect(view.state.selection.main.head).toBe(after(view.state.doc.toString()));
+        expect(view.state.sliceDoc(0, view.state.selection.main.head).endsWith(`](#md-thread-${ID})`)).toBe(true);
+        document.body.innerHTML = '';
+      }
+      const { h, view } = mount(undefined, doc, false, raw);
+      const at = parseCommentMarkers(doc).get(ID)![0].from;
+      h.setText(deleteText(doc, listThreads(doc)[0]), at);
+      expect(view.state.selection.main.head).toBe(at);
+      document.body.innerHTML = '';
+    });
+  }
+}
