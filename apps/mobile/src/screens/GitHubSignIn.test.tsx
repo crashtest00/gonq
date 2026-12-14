@@ -118,7 +118,9 @@ it('waiting: code, address text, copy code, open, link under Open, with Copied f
   expect(names.indexOf('Copy code')).toBeLessThan(names.indexOf('Open github.com/login/device'));
   const open = screen.getByRole('button', { name: 'Open github.com/login/device' });
   const link = screen.getByRole('link', { name: 'https://github.com/login/device' });
-  expect(open.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const hint = screen.getByText('or paste this link into your browser');
+  expect(open.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(hint.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('shows Copy failed when the clipboard rejects', async () => {
@@ -133,7 +135,7 @@ it('shows the open-failure alert when the browser cannot be opened', async () =>
   const { user } = await toCode();
   await user.click(screen.getByRole('button', { name: 'Open github.com/login/device' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Could not open the browser (no browser). Open the address below yourself and type the code.',
+    'Could not open the browser (no browser). Open the link below yourself and type the code.',
   );
 });
 

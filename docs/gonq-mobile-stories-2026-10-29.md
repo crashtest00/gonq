@@ -740,8 +740,8 @@ On Beta `/mobile/`, native actions show the web error. The flow logic is verifie
 1. **Every state exists, with the desktop strings verbatim** (layout is the only adaptation):
    - **Idle:** "Gonq shows a code to type on github.com. Your password and token never pass through this window." with Cancel and Start. The code is requested only after Start (decision D7); there is no auto-start.
    - **Starting:** "Asking GitHub for a code…".
-   - **Waiting:** "Enter this code on GitHub:", the code, the verification address as text with a "Copy address" button, "Waiting for approval on github.com…", Cancel, and the primary button "Open github.com/login/device".
-   - **Copy feedback:** "Copied" or "Copy failed". **Open failure:** the alert "Could not open the browser (…). Open the address above yourself and type the code."
+   - **Waiting:** "Enter this code on GitHub:", the code, the verification address as text, "Waiting for approval on github.com…", Cancel, the primary button "Open github.com/login/device", and under it "or paste this link into your browser" followed by the address as a link (selectable).
+   - **Copy feedback:** "Copied" or "Copy failed". **Open failure:** the alert "Could not open the browser (…). Open the link below yourself and type the code."
    - **Approved:** title "Signed in to GitHub", "Approved. Signed in as <login>." (or "You are signed in."), primary "Done". The notice "No keychain is available, so this sign-in lasts for this session only." appears here only when `storage` is `session_only`, and never when it is `keychain`.
    - **Denied:** "Sign-in was denied on github.com." **Expired:** "The code expired before it was approved." (no code box). **Failed:** the error text. These three offer Cancel and "Try again".
    - **Killed mid-flow:** no separate state (decision D9). After a relaunch the sign-in screen is the idle Start screen above.

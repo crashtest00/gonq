@@ -65,6 +65,11 @@ it('shows the code large and copyable, and the waiting status', async () => {
   expect(screen.getByText('https://github.com/login/device')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeInTheDocument();
   expect(screen.getByText(/Waiting for approval/)).toBeInTheDocument();
+  const open = screen.getByRole('button', { name: /Open github.com\/login\/device/ });
+  const hint = screen.getByText(/or paste this link into your browser/);
+  const link = screen.getByRole('link', { name: 'https://github.com/login/device' });
+  expect(open.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(hint.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('opens the verification page in the browser', async () => {
