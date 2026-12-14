@@ -83,8 +83,13 @@ test('selection inside a task item shows the button', async () => {
   expect(selButton()).not.toBeNull();
 });
 
+test('selection inside a heading shows the button', async () => {
+  await openDoc(DOC);
+  selectText('A heading');
+  expect(selButton()).not.toBeNull();
+});
+
 test.each([
-  ['a heading', 'A heading'],
   ['a code block', 'code line'],
   ['a table cell', 'cell one'],
 ])('no button for a selection inside %s', async (_n, needle) => {
@@ -210,12 +215,9 @@ describe('Add comment at the cursor', () => {
     await user.click(screen.getByRole('button', { name: 'Comments' }));
   }
 
-  test('disabled with no cursor, and when the cursor is not in a paragraph or task item', async () => {
+  test('disabled with no cursor, and when the cursor is not in a paragraph, task item or heading', async () => {
     const { user } = await openDoc(DOC);
     await user.click(screen.getByRole('button', { name: 'Comments' }));
-    expect(addButton()).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Comments' }));
-    await addAtCaret(user, 'A heading');
     expect(addButton()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Comments' }));
     await addAtCaret(user, 'code line here');
@@ -239,6 +241,20 @@ describe('Add comment at the cursor', () => {
     const text = saved[saved.length - 1];
     expect(text).toMatch(new RegExp(`Second paragraph\\.\\[💬\\]\\(#md-thread-${ID.source}\\)`));
     expect(text).not.toContain('@anchor');
+    expect(parseCommentThreads(text)[0].markers).toHaveLength(1);
+  });
+
+  test('works in a heading: enabled, and the marker lands in the heading text', async () => {
+    const { user, saved } = await openDoc(DOC);
+    await addAtCaret(user, 'A heading');
+    expect(addButton()).toBeEnabled();
+    await user.click(addButton());
+    await user.type(screen.getByRole('textbox', { name: 'Comment' }), 'on the title');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('menuitem', { name: 'File' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Save(?! As)/ }));
+    const text = saved[saved.length - 1];
+    expect(text).toMatch(new RegExp(`^# A heading\\[💬\\]\\(#md-thread-${ID.source}\\)\\n`, 'm'));
     expect(parseCommentThreads(text)[0].markers).toHaveLength(1);
   });
 
@@ -315,8 +331,9 @@ describe('isCommentableAt', () => {
     ['paragraph', 'Some ^text.', true],
     ['task item', '- [ ] a ^task', true],
     ['quoted paragraph', '> quote ^here', true],
-    ['heading', '## He^ad', false],
-    ['setext heading', 'Ti^tle\n=====', false],
+    ['heading', '## He^ad', true],
+    ['setext heading', 'Ti^tle\n=====', true],
+    ['setext underline', 'Title\n==^===', true],
     ['fenced code', '```\nco^de\n```', false],
     ['indented code', '    co^de', false],
     ['table', '| a | b |\n| - | - |\n| ^c | d |', false],

@@ -15,7 +15,7 @@ exports[`the right-click menu is the same in every state, native or web 1`] = `
     "Italic",
   ],
   "heading": [
-    "Add CommentAlt+M (disabled)",
+    "Add CommentAlt+M",
     "---",
     "Cut (disabled)",
     "Copy (disabled)",
@@ -51,7 +51,7 @@ exports[`the right-click menu is the same in every state, native or web 1`] = `
     "Italic",
   ],
   "outside the selection": [
-    "Add CommentAlt+M (disabled)",
+    "Add CommentAlt+M",
     "---",
     "Cut (disabled)",
     "Copy (disabled)",

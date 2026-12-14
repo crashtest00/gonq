@@ -7,7 +7,7 @@ import { caretAt, docText, selectText } from '@gonq/editor/testing/editor';
 vi.setConfig({ testTimeout: 30000 });
 
 async function setup() {
-  const { user } = renderApp({ docs: [testDoc('# Title\n\nThe estimate holds.\n')] });
+  const { user } = renderApp({ docs: [testDoc('# Title\n\n```\ncode line\n```\n\nThe estimate holds.\n')] });
   await openDocument(user);
   return user;
 }
@@ -22,7 +22,7 @@ test('Alt+M opens a comment draft on the selection, also when macOS Option chang
 
 test('Alt+M does nothing where a comment cannot go, and Alt+Shift+M is not the shortcut', async () => {
   await setup();
-  caretAt('Title');
+  caretAt('code line');
   altM();
   expect(screen.queryByText('New comment')).toBeNull();
   caretAt('estimate');

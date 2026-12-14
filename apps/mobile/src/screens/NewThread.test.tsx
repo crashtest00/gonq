@@ -70,11 +70,11 @@ it('Add comment on a selection opens the draft with the quoted anchor, a labelle
   expect(inSheet().queryByText('No comments yet.')).toBeNull();
 });
 
-it('Add comment is disabled (not hidden) where commenting is not allowed: heading, code block', async () => {
+it('Add comment is disabled (not hidden) where commenting is not allowed: code block; a heading is allowed', async () => {
   const { user } = await openDoc(DOC);
   await openList(user);
   select(at('A heading'));
-  expect(addButton()).toBeDisabled();
+  await waitFor(() => expect(addButton()).toBeEnabled());
   select(at('code line') + 2);
   expect(addButton()).toBeDisabled();
   select(at('holds'), at('holds') + 5);

@@ -43,11 +43,11 @@ test('right-click opens the menu with Add Comment enabled on a selection; pickin
   expect(screen.getByText('New comment')).toBeInTheDocument();
 });
 
-test('Add Comment is disabled in a heading, Cut and Copy without a selection; Escape closes', async () => {
+test('Add Comment is enabled in a heading, Cut and Copy without a selection; Escape closes', async () => {
   const user = await openDoc();
   caretAt('Title');
   openMenu();
-  expect(item('Add Comment')).toBeDisabled();
+  expect(item('Add Comment')).toBeEnabled();
   expect(item('Cut')).toBeDisabled();
   expect(item('Copy')).toBeDisabled();
   await user.keyboard('{Escape}');
