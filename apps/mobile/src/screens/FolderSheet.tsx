@@ -9,7 +9,8 @@
  * while listing, checks the grant first (a revoked or missing one goes to the error banner and removes the recent), then re-lists
  * in place keeping expanded folders; no timers or watchers. The tree stays mounted while the sheet is closed so expansion survives.
  */
-import { createContext, memo, useContext, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useState } from 'react';
+import type { RevealTarget } from '@gonq/editor/controllers/navigatorFollow';
 import { ROW_CHUNK, useFolderListing, useNavigatorRefresh, type RefreshTracker } from '@gonq/editor/controllers/folderListing';
 import type { FolderEntry } from '@gonq/editor/platform/folders';
 import { BottomSheet } from '../shell/BottomSheet';
@@ -21,7 +22,7 @@ import { RepoNavigator } from './RepoScreen';
 const muted = { margin: 0, padding: '0 var(--space-4)', color: 'var(--muted-foreground)' } as const;
 const TrackerContext = createContext<RefreshTracker | null>(null);
 
-const Row = memo(function Row({ entry, depth, expanded, currentPath, refreshKey, onToggle, onOpenFile }: { entry: FolderEntry; depth: number; expanded: boolean; currentPath: string | null; refreshKey: number; onToggle: (path: string) => void; onOpenFile: (path: string) => void }) {
+const Row = memo(function Row({ entry, depth, expanded, currentPath, refreshKey, reveal, onToggle, onOpenFile }: { entry: FolderEntry; depth: number; expanded: boolean; currentPath: string | null; refreshKey: number; reveal: RevealTarget | null; onToggle: (path: string) => void; onOpenFile: (path: string) => void }) {
   const indent = { paddingLeft: `calc(var(--space-4) + ${depth * 16}px)` };
   return (
     <li>
@@ -31,7 +32,7 @@ const Row = memo(function Row({ entry, depth, expanded, currentPath, refreshKey,
             <span aria-hidden>{expanded ? '▾' : '▸'}</span>
             <span>{entry.name}</span>
           </button>
-          {expanded && <Tree path={entry.path} depth={depth + 1} currentPath={currentPath} refreshKey={refreshKey} onOpenFile={onOpenFile} />}
+          {expanded && <Tree path={entry.path} depth={depth + 1} currentPath={currentPath} refreshKey={refreshKey} reveal={reveal} onOpenFile={onOpenFile} />}
         </>
       ) : (
         <button type="button" className="m-tap m-tree-row" aria-current={entry.path === currentPath ? 'true' : undefined} title={entry.name} style={indent} onClick={() => onOpenFile(entry.path)}>
@@ -43,8 +44,12 @@ const Row = memo(function Row({ entry, depth, expanded, currentPath, refreshKey,
   );
 });
 
-function Tree({ path, depth, currentPath, refreshKey, onOpenFile }: { path: string; depth: number; currentPath: string | null; refreshKey: number; onOpenFile: (path: string) => void }) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+function Tree({ path, depth, currentPath, refreshKey, reveal, onOpenFile }: { path: string; depth: number; currentPath: string | null; refreshKey: number; reveal: RevealTarget | null; onOpenFile: (path: string) => void }) {
+  // The folders above the file the navigator follows to are expanded (only ever added to).
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(reveal?.paths));
+  useEffect(() => {
+    if (reveal !== null && reveal.paths.length > 0) setExpanded((prev) => (reveal.paths.every((p) => prev.has(p)) ? prev : new Set([...prev, ...reveal.paths])));
+  }, [reveal]);
   const tracker = useContext(TrackerContext);
   const { entries, error, refreshError, shown, showMore } = useFolderListing(path, refreshKey, tracker);
   const indent = { paddingLeft: `calc(var(--space-4) + ${depth * 16}px)` };
@@ -72,7 +77,7 @@ function Tree({ path, depth, currentPath, refreshKey, onOpenFile }: { path: stri
       )}
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {entries.slice(0, shown).map((entry) => (
-          <Row key={entry.path} entry={entry} depth={depth} expanded={expanded.has(entry.path)} currentPath={currentPath} refreshKey={refreshKey} onToggle={toggle} onOpenFile={onOpenFile} />
+          <Row key={entry.path} entry={entry} depth={depth} expanded={expanded.has(entry.path)} currentPath={currentPath} refreshKey={refreshKey} reveal={reveal} onToggle={toggle} onOpenFile={onOpenFile} />
         ))}
         {remaining > 0 && (
           <li>
@@ -96,6 +101,7 @@ const refreshButton = (props: { disabled: boolean; busy?: boolean; onClick?: () 
 function FolderBody({ signal, onOpenFile }: { signal: number; onOpenFile: () => void }) {
   const f = useFolder();
   const doc = useDocuments();
+  const { reveal } = useGithub();
   const { refreshKey, refresh, busy, tracker } = useNavigatorRefresh(signal);
   const [checking, setChecking] = useState(false);
   const onRefresh = async () => {
@@ -134,6 +140,7 @@ function FolderBody({ signal, onOpenFile }: { signal: number; onOpenFile: () => 
               path={f.folder}
               depth={0}
               refreshKey={refreshKey}
+              reveal={reveal}
               currentPath={doc.session.meta?.path ?? null}
               onOpenFile={(p) => {
                 onOpenFile();

@@ -100,7 +100,7 @@ export function RepoNavigator({ onOpenFile }: { onOpenFile: () => void }) {
 }
 
 function RepoTree({ repo, gh, doc, editor, currentPath, onOpenFile, branchesOpen, setBranchesOpen }: { repo: NonNullable<ReturnType<typeof useGithub>['repo']>; gh: ReturnType<typeof useGithub>; doc: ReturnType<typeof useDocuments>; editor: RefObject<EditorHandle> | null; currentPath: string | null; onOpenFile: (path: string) => void; branchesOpen: boolean; setBranchesOpen: (o: boolean) => void }) {
-  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, (b) => void gh.changeBranch(b), gh.navRefresh, (at) => void doc.reloadChangedGithubTabs(at, (t) => editor?.current?.replaceText(t)));
+  const { root, listings, expanded, shown, toggle, retry, showMore, refresh, refreshKey, busy, refreshError, branchGone } = useRepoTree(repo, (b) => void gh.changeBranch(b), gh.navRefresh, (at) => void doc.reloadChangedGithubTabs(at, (t) => editor?.current?.replaceText(t)), gh.reveal);
   const created = gh.createdBranches.filter((b) => b.owner === repo.owner && b.repo === repo.repo).map((b) => b.branch);
 
   const renderLevel = (path: string, depth: number) => {
