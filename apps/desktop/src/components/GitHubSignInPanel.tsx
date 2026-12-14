@@ -1,6 +1,6 @@
 /**
  * The GitHub device-flow sign-in panel, drawn from the shared useSignInController (copyable code, open github.com/login/device, waiting/approved/denied/
- * expired states). It is not a dialog: SettingsDialog shows it inside Settings > GitHub.
+ * expired states). It is not a dialog itself: SignInDialog holds it.
  */
 import { useState } from 'react';
 import { Check, Copy, Loader2 } from 'lucide-react';
@@ -38,7 +38,7 @@ function Copyable({ label, text, copy }: { label: string; text: string; copy: (t
 }
 
 /**
- * Shown by Settings > GitHub > Sign In: the device code, waiting for approval on github.com, then the login.
+ * Shown by SignInDialog: the device code, waiting for approval on github.com, then the login.
  * Neither the token nor the device code ever reaches here. `onApproved` fires when GitHub approves;
  * `onClose` says whether the user is signed in on the way out.
  */

@@ -18,6 +18,7 @@ import {
   conflictDialog,
   connectDialog,
   settingsDialog,
+  signInDialog,
   repoPickerDialog,
   reloadDialog,
   unsavedChangesDialog,
@@ -444,14 +445,16 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
   const authorNameRef = useRef(authorName);
   authorNameRef.current = authorName;
   const saveAuthor = useCallback(async (n: string) => setAuthor(await setAuthorName(n)), []);
-  // The sign-in handler itself (ensureSignedIn, one dialog at a time) lives in useGithubController; this opens the Settings dialog it asks for.
-  signInRef.current = (): Promise<boolean> => {
-    if (singles.current.has(settingsDialog.id)) return Promise.resolve(false);
-    singles.current.add(settingsDialog.id);
-    const asked = openDialog(settingsDialog, { authorName: authorNameRef.current, onSave: saveAuthor, startSignIn: true, onSignOut: doGithubSignOut });
-    void asked.finally(() => singles.current.delete(settingsDialog.id));
+  // The sign-in dialog is single: asking again while it is open does nothing (false), so a second Open Repo neither stacks it nor continues.
+  const openSignIn = useCallback((): Promise<boolean> => {
+    if (singles.current.has(signInDialog.id)) return Promise.resolve(false);
+    singles.current.add(signInDialog.id);
+    const asked = openDialog(signInDialog, {});
+    void asked.finally(() => singles.current.delete(signInDialog.id));
     return asked;
-  };
+  }, []);
+  // The sign-in handler itself (ensureSignedIn) lives in useGithubController; this opens the dialog it asks for.
+  signInRef.current = openSignIn;
   // A save or a folder expand that needs a login waits on the Connect dialog, then runs again.
   const connectPending = useRef(new Map<string, Promise<boolean>>());
   useEffect(() => {
@@ -480,10 +483,24 @@ export default function App({ files = defaultFiles }: { files?: FileAccess }) {
     singles.current.add(dialog.id);
     void openDialog(dialog, props).finally(() => singles.current.delete(dialog.id));
   }, []);
-  const openPrefs = useCallback(
-    () => openSingle(settingsDialog, { authorName, onSave: saveAuthor, onSignOut: doGithubSignOut }),
-    [openSingle, authorName, saveAuthor, doGithubSignOut],
-  );
+  // Settings > GitHub > Sign In closes Settings (the host shows one dialog at a time), signs in in its own dialog, then reopens Settings.
+  const openPrefs = useCallback(() => {
+    if (singles.current.has(settingsDialog.id)) return;
+    singles.current.add(settingsDialog.id);
+    void (async () => {
+      try {
+        let name = authorName;
+        for (;;) {
+          const result = await openDialog(settingsDialog, { authorName: name, onSave: saveAuthor, onSignOut: doGithubSignOut });
+          if (result.signIn === null) return;
+          name = result.signIn;
+          await openSignIn();
+        }
+      } finally {
+        singles.current.delete(settingsDialog.id);
+      }
+    })();
+  }, [authorName, saveAuthor, openSignIn, doGithubSignOut]);
   const undo = useCallback(() => editor.current?.undo(), []);
   const redo = useCallback(() => editor.current?.redo(), []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

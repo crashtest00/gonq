@@ -57,8 +57,9 @@ it('signed in greys Sign In and enables Sign Out, which signs out', async () => 
   expect(await screen.findByRole('menuitem', { name: 'Sign In' })).not.toHaveAttribute('aria-disabled', 'true');
 });
 
-it('Sign In opens Settings on the sign-in flow', async () => {
+it('Sign In opens the sign-in dialog, not Settings', async () => {
   const { user } = renderApp();
   await menu(user, 'GitHub', 'Sign In');
-  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Sign in to GitHub' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
 });
