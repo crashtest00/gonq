@@ -1,7 +1,7 @@
 /**
  * The one CodeMirror 6 editor for the document: one EditorView whose state is swapped per tab. Exposes
  * EditorHandle (format, replaceText for Reload as one minimal-diff change, threads, images, TOC, clipboard, scroll) and reports changes,
- * selection and table target to App.tsx; shows the marker of `activeThreadKey` as active. A tab reloaded while parked comes back with its new text (the parked state is dropped when its text differs).
+ * selection and table target to App.tsx; every comment action leaves a caret after the thread's marker (placeCaretAfterMarker), scrolling only when the marker is hidden; shows the marker of `activeThreadKey` as active. A tab reloaded while parked comes back with its new text (the parked state is dropped when its text differs).
  */
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
 import { EditorState, Transaction, type Extension, type StateEffect } from '@codemirror/state';
@@ -11,13 +11,19 @@ import { caretOffset, keepCaretVisible } from './caretAnchor';
 import { focusCaretCell, focusTableCell, releaseTable, runTableOp, tableTargetListener, type TableOp, type TableTarget } from './tables';
 import { type Format } from '../model/formatting';
 import { diff, formatView } from './formatCommands';
-import { createCommentThread, formatCommentMarker, normalizeAnchor, serializeCommentThread, effectiveCommentCreationPosition, AGENT_GUIDANCE, hasAgentGuidance } from '../comment-threads';
+import { createCommentThread, formatCommentMarker, parseCommentMarkers, normalizeAnchor, serializeCommentThread, effectiveCommentCreationPosition, AGENT_GUIDANCE, hasAgentGuidance } from '../comment-threads';
 import { commentThreadCreationChanges } from '../comment-threads/editor/codemirror';
 import { createEditorState, modeCompartment, modeExtension, readOnlyCompartment, readOnlyExtension } from './extensions';
 import { editorHost } from './host';
 import { activeThread, setActiveThread, threadEdit } from './threads';
 import { refreshToc } from './toc';
 import { tocChange } from '../model/toc';
+
+/** A comment thread's marker: the thread id and the marker's ordinal among those with that id. */
+export interface ThreadRef {
+  id: string;
+  ordinal: number;
+}
 
 export interface EditorChange {
   text: string;
@@ -38,14 +44,22 @@ export interface EditorHandle {
   redo(): void;
   /** Applies a toolbar format to the selection as ordinary editor changes. */
   format(format: Format, url?: string): void;
-  /** Replaces the document text (comment-thread operations) as one undoable change; only the differing middle is touched. */
-  setText(next: string): void;
+  /**
+   * Replaces the document text (comment-thread operations) as one undoable change; only the differing middle is touched.
+   * `caret` then places the caret: after that thread's marker, or at a document offset (a deleted thread's marker position).
+   */
+  setText(next: string, caret?: ThreadRef | number): void;
+  /**
+   * The one way every comment action ends: puts the caret directly after the marker of the thread, scrolling the minimum needed
+   * (nothing when the marker is visible) and focusing the editor unless `focusOnCommentAction` is false. Returns whether the marker exists.
+   */
+  placeCaretAfterMarker(thread: ThreadRef): boolean;
   /**
    * Replaces the document with `next` (a reload from the source) as one change touching only the differing middle, so caret and scroll
    * stay put. Editable tabs get an undo entry; a read-only tab (which the facet does not guard here) is updated without history.
    */
   replaceText(next: string): void;
-  /** Scrolls the text at `offset` to the top of the canvas; `select` also puts the caret there. */
+  /** Brings the text at `offset` into view: not at all when it is visible, else by the smallest scroll; `select` also puts the caret there and aligns it to the top. */
   reveal(offset: number, select?: boolean): void;
   /**
    * Opens a thread on the selection `{from, to}` or at a caret offset: the marker goes where `safeMarkerPosition`
@@ -103,6 +117,8 @@ interface Props {
   activeThreadKey?: string | null;
   /** A tab switch (or closing the active tab) focuses the editor after restoring the tab's scroll. Default true (desktop); false (the phone app) restores the scroll only, so no soft keyboard opens and nothing jumps to the old caret. */
   focusOnTabSwitch?: boolean;
+  /** A comment action (create, edit, reply, resolve) focuses the editor after placing the caret. Default true (desktop); false (the phone app) places the caret only, so the soft keyboard stays closed. */
+  focusOnCommentAction?: boolean;
 }
 
 /** Said when a text-changing operation reaches a read-only tab (the facet only guards user input, not dispatches). */
@@ -230,9 +246,19 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
     for (const id of saved.current.keys()) if (!props.tabIds.includes(id)) saved.current.delete(id);
   }, [props.tabIds]);
 
+  const placeCaretAfterMarker = ({ id, ordinal }: ThreadRef) => {
+    const v = view.current;
+    const marker = v && parseCommentMarkers(v.state.doc.toString()).get(id)?.[ordinal];
+    if (!v || !marker) return false;
+    v.dispatch({ selection: { anchor: marker.to }, effects: EditorView.scrollIntoView(marker.to, { y: 'nearest', yMargin: 20 }) });
+    if (latest.current.focusOnCommentAction !== false) v.focus();
+    return true;
+  };
+
   useImperativeHandle(
     ref,
     () => ({
+      placeCaretAfterMarker,
       tableAction: (op) => view.current && !view.current.state.readOnly && runTableOp(view.current, op),
       focusTableCell: () => view.current && focusTableCell(view.current),
       releaseTable: () => view.current && releaseTable(view.current),
@@ -244,12 +270,17 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
         formatView(v, format, url);
         v.focus();
       },
-      setText(next) {
+      setText(next, caret) {
         const v = view.current;
         if (!v || v.state.readOnly) return;
         const change = diff(v.state.doc.toString(), next);
         if (change.from === change.to && change.insert === '') return;
         v.dispatch({ changes: change, userEvent: 'input.replace', annotations: threadEdit.of(true) });
+        if (typeof caret === 'number') {
+          const at = Math.min(caret, v.state.doc.length);
+          v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'nearest', yMargin: 20 }) });
+          if (latest.current.focusOnCommentAction !== false) v.focus();
+        } else if (caret) placeCaretAfterMarker(caret);
       },
       replaceText(next) {
         const v = view.current;
@@ -264,7 +295,7 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
         const at = Math.min(Math.max(offset, 0), v.state.doc.length);
         v.dispatch({
           ...(select ? { selection: { anchor: at } } : {}),
-          effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 20 }),
+          effects: EditorView.scrollIntoView(at, { y: select ? 'start' : 'nearest', yMargin: 20 }),
         });
       },
       createThread(target, author, body) {
@@ -284,6 +315,7 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
           userEvent: 'input.thread',
           annotations: threadEdit.of(true),
         });
+        placeCaretAfterMarker({ id: thread.id, ordinal: 0 });
         return v.state.doc.toString();
       },
       insertImage(src, alt) {
