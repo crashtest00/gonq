@@ -3,7 +3,7 @@
  * below the editor, not laid over it, so the editor shrinks above it and the open thread's anchor stays visible (the
  * editor screen reveals it). The list has one row per thread with its own Open/Resolved badge, "No comments yet." when
  * empty and the "Add comment" action (it runs the same Add Comment command as Alt+M; the draft box "New comment" replaces the
- * list while a draft is open, Submit/Cancel); the thread view shows the messages, Edit thread (first message), Delete thread
+ * list while a draft is open, Submit/Cancel); the thread view shows the messages, a per-message Edit (every message; another author's asks first in an alertdialog sheet), Delete thread
  * (confirmed first), Reply (Ctrl/Cmd+Enter saves, same rules as desktop through controllers/commentBox), Resolve/Reopen and
  * Back (the sheet header button in Close's place, which returns to the list; Android Back does the same; the list keeps Close). The draft and edit views hide the sheet's header Close and take the Android Back key as their Cancel. Reply, status, edit and delete go through controllers/threadEdits, the same functions desktop uses, into the
  * document via the editor handle; failures go to the global banner. CommentsButton is the top-bar Comments button (outside the command registry).
@@ -146,6 +146,31 @@ function DeleteSheet({ item, onChoose }: { item: ThreadItem; onChoose(confirmed:
   );
 }
 
+function EditOtherSheet({ author, onChoose }: { author: string; onChoose(confirmed: boolean): void }) {
+  useBackHandler(true, () => onChoose(false));
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
+  return (
+    <>
+      <div className="m-scrim" data-testid="choice-scrim" onClick={() => onChoose(false)} />
+      <section className="m-sheet m-choice" role="alertdialog" aria-modal="true" aria-labelledby="edit-other-title" aria-describedby="edit-other-body">
+        <h2 id="edit-other-title" className="m-choice-title">
+          Edit {author}’s message?
+        </h2>
+        <p id="edit-other-body" className="m-choice-body">
+          This message was written by {author}, not by you. Change it only if you mean to change someone else’s text.
+        </p>
+        <button type="button" ref={cancel} className="m-tap m-block m-outline" onClick={() => onChoose(false)}>
+          Cancel
+        </button>
+        <button type="button" className="m-tap m-block m-outline" onClick={() => onChoose(true)}>
+          Edit message
+        </button>
+      </section>
+    </>
+  );
+}
+
 function Draft({ anchor, onCancel, onSubmit }: { anchor?: string; onCancel(): void; onSubmit(body: string): void }) {
   const [body, setBody] = useState('');
   const submit = useOnce(body, () => onSubmit(body));
@@ -175,21 +200,24 @@ function SingleThread({
   onDelete,
   editing,
   setEditing,
+  authorName,
   canStep,
   onStep,
 }: {
   canStep: boolean;
   onStep(direction: Step): void;
-  editing: boolean;
-  setEditing(editing: boolean): void;
+  editing: number | null;
+  setEditing(editing: number | null): void;
+  authorName: string;
   item: ThreadItem;
   onReply(body: string): void;
   onSetStatus(status: 'open' | 'resolved'): void;
-  onEdit(body: string): void;
+  onEdit(messageIndex: number, body: string): void;
   onDelete(): void;
 }) {
   const { thread } = item;
   const [confirming, setConfirming] = useState(false);
+  const [asking, setAsking] = useState<number | null>(null);
   return (
     <div className="m-thread">
       <StepBar canStep={canStep} onStep={onStep} />
@@ -197,38 +225,54 @@ function SingleThread({
         <Badge status={thread.status} />
         <span>{thread.messages[0] ? relativeTime(thread.messages[0].timestamp) : ''}</span>
         <span className="m-thread-actions">
-          <button type="button" className="m-tap m-outline" aria-label="Edit thread" disabled={editing} onClick={() => setEditing(true)}>
-            ✎
-          </button>
           <button type="button" className="m-tap m-outline" aria-label="Delete thread" onClick={() => setConfirming(true)}>
             🗑
           </button>
         </span>
       </div>
       {thread.anchor !== undefined && <blockquote>{thread.anchor}</blockquote>}
-      {editing ? (
-        <EditBox
-          initial={thread.messages[0]?.body ?? ''}
-          onCancel={() => setEditing(false)}
-          onSave={(b) => {
-            onEdit(b);
-            setEditing(false);
-          }}
-        />
-      ) : (
-        <>
       <ol className="m-messages">
         {thread.messages.map((m, i) => (
           <li key={i}>
             <div className="m-message-head">
               <span>{m.author}</span> · <span title={m.timestamp}>{relativeTime(m.timestamp)}</span>
+              <button
+                type="button"
+                className="m-tap m-outline"
+                aria-label={`Edit message ${i + 1}`}
+                disabled={editing !== null}
+                onClick={() => (m.author === authorName ? setEditing(i) : setAsking(i))}
+              >
+                ✎
+              </button>
             </div>
-            <div className="m-message-body">{m.body}</div>
+            {editing === i ? (
+              <EditBox
+                initial={m.body}
+                onCancel={() => setEditing(null)}
+                onSave={(b) => {
+                  onEdit(i, b);
+                  setEditing(null);
+                }}
+              />
+            ) : (
+              <div className="m-message-body">{m.body}</div>
+            )}
           </li>
         ))}
       </ol>
-      <ReplyBox key={item.key} status={thread.status} onReply={onReply} onToggleStatus={() => onSetStatus(thread.status === 'open' ? 'resolved' : 'open')} />
-        </>
+      {editing === null && (
+        <ReplyBox key={item.key} status={thread.status} onReply={onReply} onToggleStatus={() => onSetStatus(thread.status === 'open' ? 'resolved' : 'open')} />
+      )}
+      {asking !== null && thread.messages[asking] && (
+        <EditOtherSheet
+          author={thread.messages[asking].author}
+          onChoose={(ok) => {
+            const i = asking;
+            setAsking(null);
+            if (ok) setEditing(i);
+          }}
+        />
       )}
       {confirming && (
         <DeleteSheet
@@ -259,9 +303,9 @@ export function CommentsSheet() {
       live = false;
     };
   }, [open]);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   // Another thread (or the list) is never shown mid-edit.
-  useEffect(() => setEditing(false), [selectedKey, draft]);
+  useEffect(() => setEditing(null), [selectedKey, draft]);
   const canStep = useMemo(() => open && openThreadsByMarker(text).length > 0, [open, text]);
   const step = (direction: Step) => {
     const key = stepThreadKey(text, selectedKey, direction);
@@ -310,7 +354,7 @@ export function CommentsSheet() {
       title="Comments"
       onClose={inThread ? showList : close}
       closeLabel={inThread ? 'Back' : 'Close'}
-      docked hideClose={draft !== null || (selected !== undefined && editing)}
+      docked hideClose={draft !== null || (selected !== undefined && editing !== null)}
     >
       {draft !== null ? (
         <Draft anchor={draft.anchor} onCancel={cancelDraft} onSubmit={(b) => submitDraft(draft, b)} />
@@ -321,9 +365,10 @@ export function CommentsSheet() {
           canStep={canStep}
           onStep={step}
           setEditing={setEditing}
+          authorName={author}
           onReply={(body) => body.trim() !== '' && edit((i) => replyText(text, i, author, body))}
           onSetStatus={(status) => edit((i) => statusText(text, i, status))}
-          onEdit={(body) => body.trim() !== '' && edit((i) => editText(text, i, body))}
+          onEdit={(index, body) => body.trim() !== '' && edit((i) => editText(text, i, index, body))}
           onDelete={() => {
             if (edit((i) => deleteText(text, i), true)) showList();
           }}

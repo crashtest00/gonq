@@ -69,7 +69,7 @@ async function save(user: ReturnType<typeof userEvent.setup>, saved: string[]) {
 describe('edit and delete', () => {
   test('Save replaces only the first message', async () => {
     const { user, saved } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Edit thread' }));
+    await user.click(screen.getByRole('button', { name: 'Edit message 1' }));
     const box = screen.getByRole('textbox', { name: 'Edit comment' }) as HTMLTextAreaElement;
     expect(box.value).toBe('First?');
     await user.clear(box);
@@ -85,7 +85,7 @@ describe('edit and delete', () => {
 
   test('Save on blank input does nothing; Cancel discards', async () => {
     const { user, saved } = await setup();
-    await user.click(screen.getByRole('button', { name: 'Edit thread' }));
+    await user.click(screen.getByRole('button', { name: 'Edit message 1' }));
     const box = screen.getByRole('textbox', { name: 'Edit comment' });
     await user.clear(box);
     await user.click(within(screen.getByRole('complementary', { name: 'Comments' })).getByRole('button', { name: 'Save' }));
@@ -134,7 +134,10 @@ async function openThread(user: U, name: RegExp) {
   await user.click(await screen.findByRole('button', { name }));
 }
 async function editFirst(user: U, text: string) {
-  await user.click(screen.getByRole('button', { name: 'Edit thread' }));
+  await user.click(screen.getByRole('button', { name: 'Edit message 1' }));
+  // A message by another author asks for confirmation first.
+  const ask = screen.queryByRole('alertdialog');
+  if (ask) await user.click(within(ask).getByRole('button', { name: 'Edit message' }));
   const box = screen.getByRole('textbox', { name: 'Edit comment' });
   await user.clear(box);
   if (text !== '') await user.type(box, text);
@@ -285,7 +288,7 @@ describe('reading', () => {
   test('opening a file and viewing a thread never modifies it', async () => {
     const { user, saved } = await setup();
     expect(screen.queryByLabelText('unsaved changes')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Edit thread' }));
+    await user.click(screen.getByRole('button', { name: 'Edit message 1' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('unsaved changes')).toBeNull();
     expect(saved).toHaveLength(0);
