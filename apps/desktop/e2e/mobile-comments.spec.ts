@@ -65,11 +65,12 @@ test('the sheet does not cover the anchor, including with a keyboard-sized viewp
   const full = page.viewportSize()!;
   await page.setViewportSize({ width: full.width, height: Math.round(full.height * 0.55) });
   await page.getByRole('textbox', { name: 'Reply' }).tap();
+  // Settled = the sheet sits inside the shrunken viewport and the marker is in the editor and above the sheet (the same conditions expectAnchorClear asserts). The shell follows the visual viewport and the anchor is revealed a frame later, so a single read straight after the resize can see the old layout.
   await expect.poll(async () => {
     const marker = (await page.locator('.cm-thread-marker').boundingBox())!;
     const sheet = (await page.getByRole('dialog', { name: 'Comments' }).boundingBox())!;
-    // Settled = the sheet sits inside the shrunken viewport and the marker is above it; checking only the marker could pass on the frame before the shell has followed the viewport.
-    return sheet.y + sheet.height <= page.viewportSize()!.height + 1 && marker.y + marker.height <= sheet.y + 1 && marker.y >= 0;
+    const editor = (await page.locator('.cm-scroller').boundingBox())!;
+    return sheet.y + sheet.height <= page.viewportSize()!.height + 1 && marker.y >= editor.y - 1 && marker.y + marker.height <= sheet.y + 1 && sheet.y >= editor.y + editor.height - 1;
   }).toBe(true);
   await expectAnchorClear(page);
 });
