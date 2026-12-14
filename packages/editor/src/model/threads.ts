@@ -1,5 +1,5 @@
-/** Threads as the UI addresses them: listThreads/threadKey (id plus ordinal), relativeTime and preview for the sidebar. */
-import { parseCommentThreads, type CommentThread } from '../comment-threads';
+/** Threads as the UI addresses them: listThreads/threadKey (id plus ordinal), openThreadsByMarker/stepThreadKey (Previous/Next order), relativeTime and preview for the sidebar. */
+import { parseCommentMarkers, parseCommentThreads, type CommentThread } from '../comment-threads';
 
 /**
  * A thread as the UI addresses it. Ids are not guaranteed unique, so the key
@@ -47,4 +47,44 @@ export function relativeTime(timestamp: string, now: number = Date.now()): strin
 export function preview(body: string): string {
   const flat = body.replace(/\s+/g, ' ').trim();
   return flat.length > 50 ? `${flat.slice(0, 50)}…` : flat;
+}
+
+/**
+ * Open (unresolved) threads ordered by where their marker sits in `text` now, not by block order. A thread whose
+ * marker is missing (orphaned block) is left out. Recomputed from the text on every call.
+ */
+export function openThreadsByMarker(text: string): ThreadItem[] {
+  const markers = parseCommentMarkers(text);
+  return listThreads(text)
+    .filter((t) => t.thread.status === 'open')
+    .flatMap((item) => {
+      const from = markers.get(item.thread.id)?.[item.ordinal]?.from;
+      return from === undefined ? [] : [{ item, from }];
+    })
+    .sort((a, b) => a.from - b.from)
+    .map((e) => e.item);
+}
+
+/**
+ * The key Next/Previous should open, wrapping around. With no shown thread, Next is the first open thread and Previous
+ * the last. A shown thread that is not in the order (resolved, orphaned) steps from its marker when it has one
+ * (Next: first open marker after it; Previous: last before it) and otherwise falls back to first/last. Null when
+ * there is no open thread.
+ */
+export function stepThreadKey(text: string, shownKey: string | null, direction: 'next' | 'previous'): string | null {
+  const order = openThreadsByMarker(text);
+  if (order.length === 0) return null;
+  const first = order[0].key;
+  const last = order[order.length - 1].key;
+  const wrapTo = direction === 'next' ? first : last;
+  if (shownKey === null) return wrapTo;
+  const at = order.findIndex((t) => t.key === shownKey);
+  if (at >= 0) return order[(at + (direction === 'next' ? 1 : order.length - 1)) % order.length].key;
+  const shown = listThreads(text).find((t) => t.key === shownKey);
+  const pos = shown && parseCommentMarkers(text).get(shown.thread.id)?.[shown.ordinal]?.from;
+  if (pos === undefined) return wrapTo;
+  const markers = parseCommentMarkers(text);
+  const posOf = (t: ThreadItem) => markers.get(t.thread.id)![t.ordinal].from;
+  const target = direction === 'next' ? order.find((t) => posOf(t) > pos) : [...order].reverse().find((t) => posOf(t) < pos);
+  return (target ?? { key: wrapTo }).key;
 }
