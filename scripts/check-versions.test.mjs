@@ -22,6 +22,7 @@ const fields = {
   'package.json': json('package.json').version,
   'apps/desktop/package.json': json('apps/desktop/package.json').version,
   'apps/mobile/package.json': json('apps/mobile/package.json').version,
+  'apps/nextcloud/package.json': json('apps/nextcloud/package.json').version,
   'packages/editor/package.json': json('packages/editor/package.json').version,
   'crates/gonq-core/Cargo.toml': tomlVersion('crates/gonq-core/Cargo.toml'),
   'apps/desktop/src-tauri/Cargo.toml': tomlVersion('apps/desktop/src-tauri/Cargo.toml'),
@@ -34,6 +35,7 @@ const fields = {
   'package-lock.json root': npmLock.packages[''].version,
   'package-lock.json apps/desktop': npmLock.packages['apps/desktop'].version,
   'package-lock.json apps/mobile': npmLock.packages['apps/mobile'].version,
+  'package-lock.json apps/nextcloud': npmLock.packages['apps/nextcloud'].version,
   'package-lock.json packages/editor': npmLock.packages['packages/editor'].version,
 };
 
