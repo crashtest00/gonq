@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>gonq_testhooks</id>
+	<name>Gonq test hooks</name>
+	<summary>Test-only: pauses a DAV write inside its precondition window. Installed only in the disposable test Nextcloud.</summary>
+	<description>Test-only helper of the Gonq integration tests. Never shipped.</description>
+	<version>0.0.1</version>
+	<licence>agpl</licence>
+	<author>Gonq</author>
+	<namespace>GonqTestHooks</namespace>
+	<category>tools</category>
+	<dependencies>
+		<nextcloud min-version="35" max-version="35"/>
+	</dependencies>
+</info>
