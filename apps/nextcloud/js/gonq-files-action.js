@@ -2,7 +2,7 @@
  * "Open in Gonq" action for Markdown files in the Nextcloud Files app. Registers itself the way
  * @nextcloud/files 4 registerFileAction does for the Files app of Nextcloud 33+ (the fileActions Map in
  * window._nc_files_scope.v4_0, plus its register:action event), so no build step and no bundled dependency is needed.
- * The legacy window._nc_fileactions array is also filled for older Files apps. Opens /apps/gonq/f/<fileId>, served by PageController.
+ * The legacy window._nc_fileactions array is also filled for older Files apps. Opens /apps/gonq/f/<fileId> in a new tab, served by PageController.
  */
 (function () {
 	'use strict';
@@ -25,7 +25,8 @@
 		exec: function (context) {
 			var node = context && context.nodes ? context.nodes[0] : context;
 			var url = (window.OC && window.OC.generateUrl ? window.OC.generateUrl('/apps/gonq/f/{id}', { id: node.fileid }) : '/index.php/apps/gonq/f/' + node.fileid);
-			window.location.assign(url);
+			// a new tab keeps the editor already open in this one; the opened page's own Web Lock guard refuses a second tab on the same file
+			window.open(url, '_blank', 'noopener');
 			return Promise.resolve(null);
 		},
 	};

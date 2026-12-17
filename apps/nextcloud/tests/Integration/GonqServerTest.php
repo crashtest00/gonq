@@ -285,6 +285,8 @@ class GonqServerTest extends TestCase {
 		$this->assertStringContainsString('_nc_files_scope', $js);
 		$this->assertStringContainsString('v4_0', $js);
 		$this->assertStringContainsString('fileActions', $js);
+		$this->assertStringContainsString("window.open(url, '_blank'", $js);
+		$this->assertStringNotContainsString('location.assign', $js);
 	}
 
 	/** @param \CurlMultiHandle $mh */
