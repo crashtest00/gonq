@@ -9,7 +9,7 @@ fails if the bundle mentions Tauri, a gonq plugin command, the GitHub API or SSH
 
 The PHP template serves `dist/index.html` (or its own page) with `<div id="gonq-root" data-api-base="/apps/gonq/api" data-file-id="42" data-user-id="ann">`,
 loading `assets/gonq-editor.js` and `assets/index.css`. `data-file-id` may be replaced by `?fileId=42`; the request token is read from
-`<head data-requesttoken>`. The Files app loads `assets/gonq-files-action.js`, which adds **Open in Gonq** for `text/markdown` and opens
+`<head data-requesttoken>`. The Files app loads `assets/gonq-files-action.js`, which adds **Open in Gonq** for `text/markdown` (registered in `window._nc_files_scope.v4_0.fileActions`, the registry the Nextcloud 35 Files app reads; the legacy `_nc_fileactions` array is not enough) and opens
 `/apps/gonq/?fileId=<id>` in a window named `gonq-file-<id>`, so the same file reuses its tab and another file gets another.
 
 ## Backend contract as the frontend expects it (PR #352)
