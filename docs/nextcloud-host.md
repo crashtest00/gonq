@@ -35,3 +35,7 @@ longer the one who opened the page. `version` is opaque (the ETag).
 ## Not in this page yet
 
 Comment-thread side panel and formatting toolbar (markers render and the text is editable), pictures stored beside the file.
+
+## Production target
+
+Target server, PHP and browser versions, release verification, app ID and ownership: [nextcloud-target.md](nextcloud-target.md).
