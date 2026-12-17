@@ -86,18 +86,11 @@ Overwrite is only ever a new save against the freshly read version, never a blin
 
 Release gate: the DAV-vs-Gonq "Gate" tests in `apps/nextcloud/tests` (`scripts/run-tests.sh`); a pass on 35.0.4 is the evidence, not this text.
 
-## Reconciliation with PR #352 (frontend) and #353 (backend): gaps found
+## Reconciliation with PR #352 (frontend) and #353 (backend): closed
 
-Candidate evidence only; acceptance stays open until these are closed and the Gate tests pass on 35.0.4.
+The page and the client now agree with the backend (checked by `GonqServerTest` on Nextcloud 35.0.4, and `src/api.test.ts`):
 
-| # | Gap | Where |
-|---|-----|-------|
-| 1 | URL mismatch: client calls `{apiBase}/files/{id}` with default `/apps/gonq/api`; backend serves `/index.php/apps/gonq/api/v1/files/{id}`. The template sets only `data-file-id`, so neither `data-api-base` nor `data-user-id` is provided. | `src/api.ts`, `templates/main.php`, `appinfo/routes.php` |
-| 2 | Error body shape: backend sends `{code, message, ...}`; client reads `{error, message, currentVersion}`. So `identity_changed` (404) shows as not-found, and `423 locked` as a generic server error. Conflict data is `current.version`, the client reads `currentVersion`. | `DocumentController::run`, `kindOf` in `src/api.ts` |
-| 3 | Client never sends `path`, so the server's moved/replaced check is skipped (`path` null) and only id and version protect the write. | `createApi().save` |
-| 4 | Session-user change is not detectable: the client sends no expected user id and the server does not compare, so `identity-changed` is never produced; a different user simply gets 404/403 or their own file. | both |
-| 5 | Open-page URLs differ: the Files action opens `/apps/gonq/f/<id>` (PHP, window name per file) while `src/filesAction.ts` builds `/apps/gonq/?fileId=`. | `js/gonq-files-action.js`, `src/filesAction.ts`, `routes.php` |
-| 6 | Read response has `permissions.{read,update}` plus extras; compatible. Save response `{version}` is compatible. | ok |
-| 7 | Acceptance evidence on a real 35.0.4 instance (Gate tests, one run) is not part of either PR. | tests |
-
-Fixes belong in `apps/nextcloud` only; the status/code vocabulary should be settled in one place (this doc) and both sides changed to it.
+- `templates/main.php` loads `dist/assets/gonq-editor.js` (module script with the CSP nonce) and `.css`, and sets `data-file-id`, `data-user-id` (draft isolation per account) and `data-file-url`, the URL Nextcloud generated for the file's API route, so a subdirectory install works. Build first: `npm run build -w @gonq/nextcloud` (the test script refuses to run without `dist`).
+- The client reads the backend's `{code, message, current}` errors (`identity_changed` and `not_found` both show "moved or deleted", `locked` shows a retry message, 409 has `current.version`) and sends the `path` it opened with every save, so the server's moved/replaced check runs.
+- The Files action opens `/apps/gonq/f/<id>` only (`js/gonq-files-action.js`); the unused `src/filesAction.ts` was removed.
+- Not done: the session user is not compared by the server on each request (a different user simply gets 404 or their own file); drafts are keyed by the user id the page was rendered for.
