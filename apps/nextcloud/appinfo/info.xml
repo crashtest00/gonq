@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!--
+  Gonq for Nextcloud: server side (open/save endpoints and the Files "Open in Gonq" action).
+  Targets Nextcloud 35.0.4 only. Disabling or removing the app never touches user files.
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>gonq</id>
+	<name>Gonq</name>
+	<summary>Edit Markdown files in Gonq, with version-checked saves</summary>
+	<description><![CDATA[Adds an "Open in Gonq" action to Markdown files in Files and a read/save API that never overwrites a newer version of a file: every save is validated (file identity, update permission, expected version) and written as one locked operation.]]></description>
+	<version>0.3.0</version>
+	<licence>agpl</licence>
+	<author>Gonq</author>
+	<namespace>Gonq</namespace>
+	<category>files</category>
+	<category>office</category>
+	<dependencies>
+		<nextcloud min-version="35.0.4" max-version="35.0.4"/>
+	</dependencies>
+</info>

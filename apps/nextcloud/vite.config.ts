@@ -30,16 +30,21 @@ export function nextcloudPlatform(): Plugin {
   };
 }
 
-// Nextcloud serves the build from the app's own folder, so assets are relative and file names are stable for the PHP template.
+// Nextcloud serves the build from the app's own folder, so assets are relative; assets/gonq-editor.js and .css have stable names because templates/main.php loads them.
 export default defineConfig({
   plugins: [nextcloudPlatform(), react()],
   server: { port: 1422, strictPort: true, host: true },
   base: './',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   build: {
+    cssCodeSplit: false,
     rollupOptions: {
-      input: { index: path.join(here, 'index.html'), 'gonq-files-action': path.join(here, 'src/filesAction.ts') },
-      output: { entryFileNames: (c) => (c.name === 'index' ? 'assets/gonq-editor.js' : 'assets/[name].js'), chunkFileNames: 'assets/[name].js', assetFileNames: 'assets/[name][extname]' },
+      input: { index: path.join(here, 'index.html') },
+      output: {
+        entryFileNames: 'assets/gonq-editor.js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: (a) => (a.name?.endsWith('.css') ? 'assets/gonq-editor.css' : 'assets/[name]-[hash][extname]'),
+      },
     },
   },
   clearScreen: false,

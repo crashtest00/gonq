@@ -4,8 +4,10 @@
  * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
  */
 export interface HostConfig {
-  /** Absolute path prefix of the backend routes, without a trailing slash. */
+  /** Absolute path prefix of the backend routes, without a trailing slash (default `/index.php/apps/gonq/api/v1`). */
   apiBase: string;
+  /** Full URL of this file's endpoint as Nextcloud generated it (right for subdirectory installs); wins over apiBase. */
+  fileUrl: string | null;
   fileId: string | null;
   /** The signed-in Nextcloud user id; part of the draft key so another account never sees a draft. */
   userId: string;
@@ -22,7 +24,7 @@ export interface RemoteFile {
   permissions: { read: boolean; update: boolean };
 }
 
-export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'server';
+export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'locked' | 'server';
 
 export class ApiError extends Error {
   constructor(
@@ -40,7 +42,8 @@ export class ApiError extends Error {
 export function readConfig(root: HTMLElement, loc: Pick<Location, 'search'> = location, doc: Document = document): HostConfig {
   const d = root.dataset;
   return {
-    apiBase: (d.apiBase ?? '/apps/gonq/api').replace(/\/+$/, ''),
+    apiBase: (d.apiBase ?? '/index.php/apps/gonq/api/v1').replace(/\/+$/, ''),
+    fileUrl: d.fileUrl || null,
     fileId: d.fileId || new URLSearchParams(loc.search).get('fileId') || null,
     userId: d.userId ?? '',
     requestToken: d.requestToken ?? doc.head.getAttribute('data-requesttoken') ?? '',
@@ -54,17 +57,20 @@ const MESSAGES: Record<ApiErrorKind, string> = {
   'identity-changed': 'You are now signed in as a different user.',
   unauthenticated: 'You are signed out of Nextcloud.',
   network: 'Could not reach Nextcloud.',
+  locked: 'The file is being written by someone else. Try saving again in a moment.',
   server: 'Nextcloud reported an error.',
 };
 
+/** The backend's error body: `{code, message, ...}`; a 409 carries `current` (the file as it is now). */
 interface ErrorBody {
-  error?: string;
+  code?: string;
   message?: string;
-  currentVersion?: string;
+  current?: { version?: string };
 }
 
 function kindOf(status: number, body: ErrorBody): ApiErrorKind {
-  if (body.error === 'identity-changed') return 'identity-changed';
+  if (body.code === 'identity_changed') return 'not-found'; // the file was moved or replaced under its id
+  if (body.code === 'locked' || status === 423) return 'locked';
   if (status === 401) return 'unauthenticated';
   if (status === 403) return 'permission';
   if (status === 404 || status === 410) return 'not-found';
@@ -79,7 +85,9 @@ export interface Api {
 }
 
 export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
-  const url = `${cfg.apiBase}/files/${encodeURIComponent(cfg.fileId ?? '')}`;
+  const url = cfg.fileUrl ?? `${cfg.apiBase}/files/${encodeURIComponent(cfg.fileId ?? '')}`;
+  /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
+  let openedPath: string | null = null;
   async function call<T>(init: RequestInit): Promise<T> {
     let res: Response;
     try {
@@ -100,13 +108,17 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     if (!res.ok) {
       const b = (body ?? {}) as ErrorBody;
       const kind = kindOf(res.status, b);
-      throw new ApiError(kind, b.message || MESSAGES[kind], b.currentVersion);
+      throw new ApiError(kind, b.message || MESSAGES[kind], b.current?.version);
     }
     return body as T;
   }
   return {
-    read: () => call<RemoteFile>({ method: 'GET' }),
+    read: async () => {
+      const f = await call<RemoteFile>({ method: 'GET' });
+      openedPath = f.path;
+      return f;
+    },
     save: (content, expectedVersion) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion }) }),
+      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath }) }),
   };
 }
