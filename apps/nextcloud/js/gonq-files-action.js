@@ -1,7 +1,8 @@
 /**
- * "Open in Gonq" action for Markdown files in the Nextcloud Files app. Registers itself on
- * window._nc_fileactions (the list the Files app reads, same shape @nextcloud/files registerFileAction uses),
- * so no build step and no bundled dependency is needed. Opens /apps/gonq/f/<fileId>, served by PageController.
+ * "Open in Gonq" action for Markdown files in the Nextcloud Files app. Registers itself the way
+ * @nextcloud/files 4 registerFileAction does for the Files app of Nextcloud 33+ (the fileActions Map in
+ * window._nc_files_scope.v4_0, plus its register:action event), so no build step and no bundled dependency is needed.
+ * The legacy window._nc_fileactions array is also filled for older Files apps. Opens /apps/gonq/f/<fileId>, served by PageController.
  */
 (function () {
 	'use strict';
@@ -29,6 +30,19 @@
 		},
 	};
 
-	if (typeof window._nc_fileactions === 'undefined') window._nc_fileactions = [];
-	if (!window._nc_fileactions.some(function (a) { return a.id === action.id; })) window._nc_fileactions.push(action);
+	function register(a) {
+		window._nc_files_scope = window._nc_files_scope || {};
+		var scope = window._nc_files_scope.v4_0 = window._nc_files_scope.v4_0 || {};
+		if (!(scope.fileActions instanceof Map)) scope.fileActions = new Map();
+		if (!scope.fileActions.has(a.id)) {
+			scope.fileActions.set(a.id, a);
+			if (scope.registry && typeof scope.registry.dispatchEvent === 'function') {
+				scope.registry.dispatchEvent(new CustomEvent('register:action', { detail: a }));
+			}
+		}
+		if (typeof window._nc_fileactions === 'undefined') window._nc_fileactions = [];
+		if (!window._nc_fileactions.some(function (x) { return x.id === a.id; })) window._nc_fileactions.push(a);
+	}
+
+	register(action);
 })();

@@ -282,7 +282,9 @@ class GonqServerTest extends TestCase {
 		$js = file_get_contents(dirname(__DIR__, 2) . '/js/gonq-files-action.js');
 		$this->assertStringContainsString("id: 'gonq-open'", $js);
 		$this->assertStringContainsString('Open in Gonq', $js);
-		$this->assertStringContainsString('_nc_fileactions', $js);
+		$this->assertStringContainsString('_nc_files_scope', $js);
+		$this->assertStringContainsString('v4_0', $js);
+		$this->assertStringContainsString('fileActions', $js);
 	}
 
 	/** @param \CurlMultiHandle $mh */
