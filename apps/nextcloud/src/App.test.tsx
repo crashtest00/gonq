@@ -14,7 +14,7 @@ const file = (over: Partial<RemoteFile> = {}): RemoteFile => ({
 });
 
 function fakeApi(initial: RemoteFile = file()) {
-  const api = { read: vi.fn(async () => initial), save: vi.fn(async (_c: string, _v: string) => ({ version: 'v2' })) };
+  const api = { openedUser: 'ann', read: vi.fn(async () => initial), save: vi.fn(async (_c: string, _v: string) => ({ version: 'v2' })) };
   return api satisfies Api;
 }
 

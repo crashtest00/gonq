@@ -100,6 +100,8 @@ The page and the client now agree with the backend, except the item marked not d
 - The Files action opens `/apps/gonq/f/<id>` only (`js/gonq-files-action.js`); the unused `src/filesAction.ts` was removed.
 - **Open (not done):** live session-user change detection. The session user is not compared by the server on each request (a different user simply gets 404 or their own file); drafts are keyed by the user id the page was rendered for.
 
+Host service contract (identity, images, lifecycle, errors): [nextcloud-host-boundary.md](nextcloud-host-boundary.md).
+
 ## Production target
 
 Target server, PHP and browser versions, release verification, app ID and ownership: [nextcloud-target.md](nextcloud-target.md).

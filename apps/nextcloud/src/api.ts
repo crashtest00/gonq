@@ -3,6 +3,8 @@
  * settings from the root element, the URL and Nextcloud's request token), createApi (`read` and `save` for one file id) and ApiError,
  * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
  */
+import { sameUser } from './host/identity';
+
 export interface HostConfig {
   /** Absolute path prefix of the backend routes, without a trailing slash (default `/index.php/apps/gonq/api/v1`). */
   apiBase: string;
@@ -22,6 +24,8 @@ export interface RemoteFile {
   /** Opaque version (the ETag): sent back as `expectedVersion` on save. */
   version: string;
   permissions: { read: boolean; update: boolean };
+  /** The Nextcloud user the server answered for, when the backend says (optional; see docs/nextcloud-host-boundary.md). */
+  userId?: string;
 }
 
 export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'locked' | 'server';
@@ -50,6 +54,10 @@ export function readConfig(root: HTMLElement, loc: Pick<Location, 'search'> = lo
   };
 }
 
+function assertSameUser(opened: string, current: unknown): void {
+  if (!sameUser(opened, current)) throw new ApiError('identity-changed', MESSAGES['identity-changed']);
+}
+
 const MESSAGES: Record<ApiErrorKind, string> = {
   conflict: 'The file changed on the server since you opened it.',
   permission: 'You no longer have permission to do that with this file.',
@@ -66,6 +74,7 @@ interface ErrorBody {
   code?: string;
   message?: string;
   current?: { version?: string };
+  userId?: string;
 }
 
 function kindOf(status: number, body: ErrorBody): ApiErrorKind {
@@ -79,6 +88,8 @@ function kindOf(status: number, body: ErrorBody): ApiErrorKind {
 }
 
 export interface Api {
+  /** The user the file was opened as (the page's user id): captured at construction, sent with every save as `expectedUser`. */
+  readonly openedUser: string;
   read(): Promise<RemoteFile>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
   save(content: string, expectedVersion: string): Promise<{ version: string }>;
@@ -107,18 +118,21 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     }
     if (!res.ok) {
       const b = (body ?? {}) as ErrorBody;
+      assertSameUser(cfg.userId, b.userId);
       const kind = kindOf(res.status, b);
       throw new ApiError(kind, b.message || MESSAGES[kind], b.current?.version);
     }
     return body as T;
   }
   return {
+    openedUser: cfg.userId,
     read: async () => {
       const f = await call<RemoteFile>({ method: 'GET' });
+      assertSameUser(cfg.userId, f.userId);
       openedPath = f.path;
       return f;
     },
     save: (content, expectedVersion) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath }) }),
+      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: cfg.userId }) }),
   };
 }
