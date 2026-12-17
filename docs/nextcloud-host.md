@@ -7,20 +7,25 @@ fails if the bundle mentions Tauri, a gonq plugin command, the GitHub API or SSH
 
 ## Page settings
 
-The PHP template serves `dist/index.html` (or its own page) with `<div id="gonq-root" data-api-base="/apps/gonq/api" data-file-id="42" data-user-id="ann">`,
-loading `assets/gonq-editor.js` and `assets/index.css`. `data-file-id` may be replaced by `?fileId=42`; the request token is read from
-`<head data-requesttoken>`. The Files app loads `assets/gonq-files-action.js`, which adds **Open in Gonq** for `text/markdown` (registered in `window._nc_files_scope.v4_0.fileActions`, the registry the Nextcloud 35 Files app reads; the legacy `_nc_fileactions` array is not enough) and opens
-`/apps/gonq/?fileId=<id>` in a window named `gonq-file-<id>`, so the same file reuses its tab and another file gets another.
+The PHP template `templates/main.php` serves the page for `/apps/gonq/f/<fileId>` (`PageController`), loading `dist/assets/gonq-editor.js` and `.css` and setting
+`<div id="gonq-root" data-file-id="42" data-user-id="ann" data-file-url="<generated API URL of this file>">`. The client reads `data-file-url` first (right for
+subdirectory installs); without it, it builds `{apiBase}/files/{fileId}` from `data-api-base` (default `/index.php/apps/gonq/api/v1`). `data-file-id` may be replaced
+by `?fileId=42`; the request token is read from `<head data-requesttoken>`. The Files app loads `js/gonq-files-action.js`, which adds **Open in Gonq** for
+Markdown (registered in `window._nc_files_scope.v4_0.fileActions`, the registry the Nextcloud 35 Files app reads; the legacy `_nc_fileactions` array is also filled)
+and opens `/apps/gonq/f/<id>` in a new tab; a second tab on the same file is refused by the page's Web Lock.
 
-## Backend contract as the frontend expects it (PR #352)
+## Backend contract as the frontend uses it
 
-`GET {apiBase}/files/{fileId}` → `200 {fileId, name, path, content, version, permissions: {read, update}}`
+Routes (`appinfo/routes.php`): `GET /apps/gonq/f/{fileId}` (page), `GET` and `PUT /apps/gonq/api/v1/files/{fileId}` (API, session-authenticated).
 
-`PUT {apiBase}/files/{fileId}` with `{content, expectedVersion}` → `200 {version}`
+`GET` → `200 {fileId, name, path, content, version, permissions: {read, update}}`
 
-Errors are JSON `{error?, message?, currentVersion?}` with the status deciding the kind: `401` signed out, `403` permission revoked,
-`404`/`410` moved or deleted, `409`/`412` stale version (conflict), and `{error: "identity-changed"}` (any status) when the session user is no
-longer the one who opened the page. `version` is opaque (the ETag).
+`PUT` with `{content, expectedVersion, path}` (`path` = the path returned by the read) → `200 {fileId, version, mtime, size}`
+
+Errors are JSON `{code, message, ...}`; a `409` also carries `current` (content, version, permissions). The client maps by `code` first, then status: `identity_changed`
+(file moved or replaced under its id) and `404`/`410` → moved or deleted, `locked`/`423` → retry later, `401` signed out, `403` permission revoked,
+`409`/`412` stale version (conflict), anything else a server error. `version` is opaque (the ETag). The client's `identity-changed` kind (shown as "signed in as a
+different user") exists but the server does not emit it yet; see the open item under Reconciliation.
 
 ## Behaviour
 
@@ -45,9 +50,9 @@ makes no claim. Everything Nextcloud-specific lives in `apps/nextcloud` (browser
 ## Boundary
 
 1. **Identity.** The server trusts only the Nextcloud session user (`IUserSession`), never a user id sent by the page. No session is 401
-   `unauthorized`. The page carries the user id it was rendered for (`data-user-id`); every API call must let the server detect that the
+   `unauthorized`. The page carries the user id it was rendered for (`data-user-id`). Target: every API call lets the server detect that the
    session user is no longer that user and answer `identity-changed` (the client then blocks saving, keeps the draft keyed by the old user, and
-   never shows it to the new one). Draft keys include the user id.
+   never shows it to the new one). **Open: the server does not do this yet** (see Reconciliation). Today draft keys include the user id, so a draft is never shown to another account.
 2. **Authorized Markdown access.** Per `fileId`, resolved inside the session user's own folder (so shares, group folders and mounts apply):
    read needs READ, save needs UPDATE (`isUpdateable()`), re-checked at write time. Only Markdown (`.md .markdown .mdown .mkd` or
    `text/markdown`); anything else is 415. Unknown, deleted or inaccessible ids are 404 without revealing existence; 403 only when the file is
@@ -86,14 +91,14 @@ Overwrite is only ever a new save against the freshly read version, never a blin
 
 Release gate: the DAV-vs-Gonq "Gate" tests in `apps/nextcloud/tests` (`scripts/run-tests.sh`); a pass on 35.0.4 is the evidence, not this text.
 
-## Reconciliation with PR #352 (frontend) and #353 (backend): closed
+## Reconciliation with PR #352 (frontend) and #353 (backend): one item open
 
-The page and the client now agree with the backend (checked by `GonqServerTest` on Nextcloud 35.0.4, and `src/api.test.ts`):
+The page and the client now agree with the backend, except the item marked not done (checked by `GonqServerTest` on Nextcloud 35.0.4, and `src/api.test.ts`):
 
 - `templates/main.php` loads `dist/assets/gonq-editor.js` (module script with the CSP nonce) and `.css`, and sets `data-file-id`, `data-user-id` (draft isolation per account) and `data-file-url`, the URL Nextcloud generated for the file's API route, so a subdirectory install works. Build first: `npm run build -w @gonq/nextcloud` (the test script refuses to run without `dist`).
 - The client reads the backend's `{code, message, current}` errors (`identity_changed` and `not_found` both show "moved or deleted", `locked` shows a retry message, 409 has `current.version`) and sends the `path` it opened with every save, so the server's moved/replaced check runs.
 - The Files action opens `/apps/gonq/f/<id>` only (`js/gonq-files-action.js`); the unused `src/filesAction.ts` was removed.
-- Not done: the session user is not compared by the server on each request (a different user simply gets 404 or their own file); drafts are keyed by the user id the page was rendered for.
+- **Open (not done):** live session-user change detection. The session user is not compared by the server on each request (a different user simply gets 404 or their own file); drafts are keyed by the user id the page was rendered for.
 
 ## Production target
 
