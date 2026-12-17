@@ -1,0 +1,112 @@
+/**
+ * The Nextcloud host's client for the Gonq app's backend endpoints (the contract is in docs/nextcloud-host.md). Exports readConfig (page
+ * settings from the root element, the URL and Nextcloud's request token), createApi (`read` and `save` for one file id) and ApiError,
+ * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
+ */
+export interface HostConfig {
+  /** Absolute path prefix of the backend routes, without a trailing slash. */
+  apiBase: string;
+  fileId: string | null;
+  /** The signed-in Nextcloud user id; part of the draft key so another account never sees a draft. */
+  userId: string;
+  requestToken: string;
+}
+
+export interface RemoteFile {
+  fileId: string;
+  name: string;
+  path: string;
+  content: string;
+  /** Opaque version (the ETag): sent back as `expectedVersion` on save. */
+  version: string;
+  permissions: { read: boolean; update: boolean };
+}
+
+export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'server';
+
+export class ApiError extends Error {
+  constructor(
+    readonly kind: ApiErrorKind,
+    message: string,
+    /** For a conflict: the version the server holds now, when it says. */
+    readonly currentVersion?: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** Page settings: data attributes on the root element win over the URL's `?fileId=`; the request token comes from <head data-requesttoken>. */
+export function readConfig(root: HTMLElement, loc: Pick<Location, 'search'> = location, doc: Document = document): HostConfig {
+  const d = root.dataset;
+  return {
+    apiBase: (d.apiBase ?? '/apps/gonq/api').replace(/\/+$/, ''),
+    fileId: d.fileId || new URLSearchParams(loc.search).get('fileId') || null,
+    userId: d.userId ?? '',
+    requestToken: d.requestToken ?? doc.head.getAttribute('data-requesttoken') ?? '',
+  };
+}
+
+const MESSAGES: Record<ApiErrorKind, string> = {
+  conflict: 'The file changed on the server since you opened it.',
+  permission: 'You no longer have permission to do that with this file.',
+  'not-found': 'The file was moved or deleted.',
+  'identity-changed': 'You are now signed in as a different user.',
+  unauthenticated: 'You are signed out of Nextcloud.',
+  network: 'Could not reach Nextcloud.',
+  server: 'Nextcloud reported an error.',
+};
+
+interface ErrorBody {
+  error?: string;
+  message?: string;
+  currentVersion?: string;
+}
+
+function kindOf(status: number, body: ErrorBody): ApiErrorKind {
+  if (body.error === 'identity-changed') return 'identity-changed';
+  if (status === 401) return 'unauthenticated';
+  if (status === 403) return 'permission';
+  if (status === 404 || status === 410) return 'not-found';
+  if (status === 409 || status === 412) return 'conflict';
+  return 'server';
+}
+
+export interface Api {
+  read(): Promise<RemoteFile>;
+  /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
+  save(content: string, expectedVersion: string): Promise<{ version: string }>;
+}
+
+export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
+  const url = `${cfg.apiBase}/files/${encodeURIComponent(cfg.fileId ?? '')}`;
+  async function call<T>(init: RequestInit): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        credentials: 'same-origin',
+        ...init,
+        headers: { Accept: 'application/json', requesttoken: cfg.requestToken, 'OCS-APIRequest': 'true', ...(init.headers as Record<string, string>) },
+      });
+    } catch {
+      throw new ApiError('network', MESSAGES.network);
+    }
+    let body: unknown = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* not JSON */
+    }
+    if (!res.ok) {
+      const b = (body ?? {}) as ErrorBody;
+      const kind = kindOf(res.status, b);
+      throw new ApiError(kind, b.message || MESSAGES[kind], b.currentVersion);
+    }
+    return body as T;
+  }
+  return {
+    read: () => call<RemoteFile>({ method: 'GET' }),
+    save: (content, expectedVersion) =>
+      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion }) }),
+  };
+}
