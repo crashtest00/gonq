@@ -1,0 +1,59 @@
+/** Covers the Nextcloud API client: config reading, request shape (expected version, request token) and HTTP error to ApiError kind mapping. */
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError, createApi, readConfig, type HostConfig } from './api';
+
+const cfg: HostConfig = { apiBase: '/apps/gonq/api', fileId: '42', userId: 'ann', requestToken: 'tok' };
+const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+
+describe('readConfig', () => {
+  it('prefers data attributes, falls back to the URL and the head token', () => {
+    document.head.setAttribute('data-requesttoken', 'headtok');
+    const root = document.createElement('div');
+    expect(readConfig(root, { search: '?fileId=7' })).toMatchObject({ apiBase: '/apps/gonq/api', fileId: '7', requestToken: 'headtok' });
+    root.dataset.fileId = '9';
+    root.dataset.apiBase = '/x/api/';
+    root.dataset.userId = 'bo';
+    expect(readConfig(root, { search: '?fileId=7' })).toMatchObject({ apiBase: '/x/api', fileId: '9', userId: 'bo' });
+    document.head.removeAttribute('data-requesttoken');
+  });
+});
+
+describe('createApi', () => {
+  it('reads the file', async () => {
+    const f = reply(200, { fileId: '42', content: '# Hi', version: 'v1', permissions: { read: true, update: true } });
+    const file = await createApi(cfg, f as unknown as typeof fetch).read();
+    expect(file.content).toBe('# Hi');
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/apps/gonq/api/files/42');
+    expect((init.headers as Record<string, string>).requesttoken).toBe('tok');
+  });
+
+  it('saves with the expected version', async () => {
+    const f = reply(200, { version: "v2" });
+    await expect(createApi(cfg, f as unknown as typeof fetch).save('text', 'v1')).resolves.toEqual({ version: 'v2' });
+    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1' });
+  });
+
+  it.each([
+    [409, {}, 'conflict'],
+    [412, {}, 'conflict'],
+    [403, {}, 'permission'],
+    [404, {}, 'not-found'],
+    [401, {}, 'unauthenticated'],
+    [409, { error: 'identity-changed' }, 'identity-changed'],
+    [500, {}, 'server'],
+  ])('maps %i %j to %s', async (status, body, kind) => {
+    const e = await createApi(cfg, reply(status, body) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.kind).toBe(kind);
+  });
+
+  it('carries the current version of a conflict and reports network failure', async () => {
+    const e = await createApi(cfg, reply(409, { currentVersion: 'v9' }) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
+    expect(e.currentVersion).toBe('v9');
+    const down = vi.fn(async () => Promise.reject(new TypeError('offline')));
+    await expect(createApi(cfg, down as unknown as typeof fetch).read()).rejects.toMatchObject({ kind: 'network' });
+  });
+});
