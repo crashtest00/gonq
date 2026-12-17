@@ -2,14 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApi, readConfig, type HostConfig } from './api';
 
-const cfg: HostConfig = { apiBase: '/apps/gonq/api', fileId: '42', userId: 'ann', requestToken: 'tok' };
+const cfg: HostConfig = { apiBase: '/index.php/apps/gonq/api/v1', fileUrl: null, fileId: '42', userId: 'ann', requestToken: 'tok' };
 const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
 
 describe('readConfig', () => {
   it('prefers data attributes, falls back to the URL and the head token', () => {
     document.head.setAttribute('data-requesttoken', 'headtok');
     const root = document.createElement('div');
-    expect(readConfig(root, { search: '?fileId=7' })).toMatchObject({ apiBase: '/apps/gonq/api', fileId: '7', requestToken: 'headtok' });
+    expect(readConfig(root, { search: '?fileId=7' })).toMatchObject({ apiBase: '/index.php/apps/gonq/api/v1', fileId: '7', requestToken: 'headtok' });
     root.dataset.fileId = '9';
     root.dataset.apiBase = '/x/api/';
     root.dataset.userId = 'bo';
@@ -19,12 +19,23 @@ describe('readConfig', () => {
 });
 
 describe('createApi', () => {
+  it('uses the generated file URL and sends the opened path with the save', async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) =>
+      new Response(JSON.stringify(init.method === 'GET' ? { fileId: '42', path: '/Notes/a.md', content: '', version: 'v1', permissions: { read: true, update: true } } : { version: 'v2' })),
+    );
+    const api = createApi({ ...cfg, fileUrl: '/sub/index.php/apps/gonq/api/v1/files/42' }, f as unknown as typeof fetch);
+    await api.read();
+    await api.save('x', 'v1');
+    expect(f.mock.calls[1][0]).toBe('/sub/index.php/apps/gonq/api/v1/files/42');
+    expect(JSON.parse(f.mock.calls[1][1].body as string).path).toBe('/Notes/a.md');
+  });
+
   it('reads the file', async () => {
     const f = reply(200, { fileId: '42', content: '# Hi', version: 'v1', permissions: { read: true, update: true } });
     const file = await createApi(cfg, f as unknown as typeof fetch).read();
     expect(file.content).toBe('# Hi');
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('/apps/gonq/api/files/42');
+    expect(url).toBe('/index.php/apps/gonq/api/v1/files/42');
     expect((init.headers as Record<string, string>).requesttoken).toBe('tok');
   });
 
@@ -33,7 +44,7 @@ describe('createApi', () => {
     await expect(createApi(cfg, f as unknown as typeof fetch).save('text', 'v1')).resolves.toEqual({ version: 'v2' });
     const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1' });
+    expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1', path: null });
   });
 
   it.each([
@@ -42,7 +53,8 @@ describe('createApi', () => {
     [403, {}, 'permission'],
     [404, {}, 'not-found'],
     [401, {}, 'unauthenticated'],
-    [409, { error: 'identity-changed' }, 'identity-changed'],
+    [404, { code: 'identity_changed' }, 'not-found'],
+    [423, { code: 'locked' }, 'locked'],
     [500, {}, 'server'],
   ])('maps %i %j to %s', async (status, body, kind) => {
     const e = await createApi(cfg, reply(status, body) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
@@ -51,7 +63,7 @@ describe('createApi', () => {
   });
 
   it('carries the current version of a conflict and reports network failure', async () => {
-    const e = await createApi(cfg, reply(409, { currentVersion: 'v9' }) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
+    const e = await createApi(cfg, reply(409, { code: 'conflict', current: { version: 'v9' } }) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
     expect(e.currentVersion).toBe('v9');
     const down = vi.fn(async () => Promise.reject(new TypeError('offline')));
     await expect(createApi(cfg, down as unknown as typeof fetch).read()).rejects.toMatchObject({ kind: 'network' });

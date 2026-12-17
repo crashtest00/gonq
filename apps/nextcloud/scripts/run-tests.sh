@@ -71,6 +71,7 @@ if [ "$UNIT_ONLY" = 0 ]; then
   echo "== installing (SQLite)"
   mkdir -p "$WORK/data" "$NEXTCLOUD_ROOT/custom_apps"
   occ maintenance:install --database sqlite --admin-user admin --admin-pass "$ADMIN_PASS" --data-dir "$WORK/data" >/dev/null
+  [ -f "$APP_DIR/dist/assets/gonq-editor.js" ] || { echo "build the editor first: npm run build -w @gonq/nextcloud" >&2; exit 2; }
   cp -r "$APP_DIR" "$NEXTCLOUD_ROOT/custom_apps/gonq"
   cp -r "$APP_DIR/tests/Integration/gonq_testhooks" "$NEXTCLOUD_ROOT/custom_apps/gonq_testhooks"
   cat > "$NEXTCLOUD_ROOT/config/gonq-test.config.php" <<PHPCFG

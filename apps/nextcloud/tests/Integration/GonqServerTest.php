@@ -37,6 +37,24 @@ class GonqServerTest extends TestCase {
 		$this->assertTrue($r['json']['permissions']['update']);
 	}
 
+	public function testPageLoadsTheBuiltEditorWithRuntimeSettingsAndTheAssetsAreServed(): void {
+		[$id] = Harness::newFile('alice');
+		$page = Harness::http('GET', '/index.php/apps/gonq/f/' . $id, 'alice');
+		$this->assertSame(200, $page['status'], $page['body']);
+		$html = $page['body'];
+		$this->assertMatchesRegularExpression('#data-file-id="' . $id . '"#', $html);
+		$this->assertStringContainsString('data-user-id="alice"', $html);
+		$this->assertStringContainsString('data-file-url="' . Harness::gonqPath($id) . '"', $html);
+		$this->assertMatchesRegularExpression('#<script type="module" nonce="[^"]+" src="[^"]*/dist/assets/gonq-editor\.js[^"]*"#', $html);
+		$this->assertMatchesRegularExpression('#<link rel="stylesheet" href="[^"]*/dist/assets/gonq-editor\.css#', $html);
+		foreach (['gonq-editor.js', 'gonq-editor.css'] as $asset) {
+			$ch = curl_init(Harness::url() . '/custom_apps/gonq/dist/assets/' . $asset);
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			curl_exec($ch);
+			$this->assertSame(200, curl_getinfo($ch, CURLINFO_RESPONSE_CODE), $asset);
+		}
+	}
+
 	public function testOpenRequiresAuthenticationAndHidesOtherUsersFiles(): void {
 		[$id] = Harness::newFile('alice');
 		$ch = curl_init(Harness::url() . Harness::gonqPath($id));
