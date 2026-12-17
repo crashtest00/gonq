@@ -6,7 +6,7 @@ const ID = 'c20260910143000a3f9c1';
 const THREAD = `<!--\n@thread ${ID}\n@status open\n\n[User | 2026-09-10T14:30:22+02:00]\nA note\n-->`;
 const DOC = `# Title\n\n## Sub\n\n- one\n- two\n\n1. first\n2. second\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nText with [💬](#md-thread-${ID}) a comment.\n\n${THREAD}\n`;
 
-const SELECTORS = ['.cm-heading-1', '.cm-heading-2', '.cm-table', '.cm-table th', '.cm-thread-marker'];
+const SELECTORS = ['.cm-heading-1', '.cm-heading-2', '.cm-bullet', '.cm-list-number', '.cm-list-box', '.cm-table', '.cm-table th', '.cm-thread-marker'];
 
 async function mockBackend(page: Page, opts: { update?: boolean; saves?: unknown[] } = {}) {
   await page.route('**/apps/gonq/api/files/42', async (route) => {
@@ -41,6 +41,9 @@ test('renders the document the same as the desktop web build', async ({ page, br
   await expect(page.locator('.cm-thread-marker')).toHaveCount(1);
   await page.keyboard.press('Control+End'); // the caret leaves the heading, as it is in the desktop page, so both show the rendered line
   await expect(page.locator('.cm-heading-1')).toHaveText('Title');
+  // lists: two bullets and two numbers (the signature below also compares them with the desktop page)
+  await expect(page.locator('.cm-bullet')).toHaveCount(2);
+  await expect(page.locator('.cm-list-number')).toHaveCount(2);
   expect(await signature(page)).toEqual(await signature(desktop));
   await desktop.close();
 });
