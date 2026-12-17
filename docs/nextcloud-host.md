@@ -94,3 +94,7 @@ The page and the client now agree with the backend (checked by `GonqServerTest` 
 - The client reads the backend's `{code, message, current}` errors (`identity_changed` and `not_found` both show "moved or deleted", `locked` shows a retry message, 409 has `current.version`) and sends the `path` it opened with every save, so the server's moved/replaced check runs.
 - The Files action opens `/apps/gonq/f/<id>` only (`js/gonq-files-action.js`); the unused `src/filesAction.ts` was removed.
 - Not done: the session user is not compared by the server on each request (a different user simply gets 404 or their own file); drafts are keyed by the user id the page was rendered for.
+
+## Production target
+
+Target server, PHP and browser versions, release verification, app ID and ownership: [nextcloud-target.md](nextcloud-target.md).
