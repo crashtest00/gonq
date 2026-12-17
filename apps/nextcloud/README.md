@@ -8,3 +8,5 @@ App id `gonq`, version 0.3.0, Nextcloud 35.0.4 only. PHP only: no native extensi
 - The app has no tables, repair steps or file writes: disabling or enabling it leaves user files untouched.
 
 Tests (the DAV-vs-Gonq "Gate" tests are the release gate): `scripts/run-tests.sh` (`--unit-only` for unit tests only; `GONQ_FETCH_PHP=1` downloads a static PHP 8.3).
+
+Local development instance (install, enable/disable, rebuild, subdirectory): [docs/nextcloud-dev.md](../../docs/nextcloud-dev.md), `scripts/dev.sh`.
