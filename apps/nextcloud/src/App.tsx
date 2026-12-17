@@ -1,10 +1,11 @@
 /**
  * The Nextcloud page: a header with the file name, an explicit Save button and its state, banners for draft recovery, read-only access,
  * the other-tab guard and every save failure (with its choices), and the shared MarkdownEditor on the text. Controls are never hidden:
- * Save stays visible and says why it is disabled. Exports App({api, userId, fileId}).
+ * Save stays visible and says why it is disabled. An Outline toggle lists the headings (shared outlineOf) and jumps the editor to one. Exports App({api, userId, fileId}).
  */
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, type EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
+import { outlineOf } from '@gonq/editor/model/outline';
 import type { Api } from './api';
 import { useFileLock } from './tabLock';
 import { useNextcloudTheme } from './theme';
@@ -36,6 +37,8 @@ export default function App({ api, userId, fileId }: Props) {
   const setEditorText = useCallback((t: string) => editor.current?.replaceText(t), []);
   const doc = useGonqFile({ api, userId, fileId, setEditorText, locked: !lock.held });
   const name = doc.file?.name ?? 'Gonq';
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const outline = useMemo(() => (outlineOpen ? outlineOf(doc.text) : []), [outlineOpen, doc.text]);
 
   if (doc.phase.name === 'loading') return <p className="nc-status" role="status">Loading…</p>;
   if (doc.phase.name === 'failed') {
@@ -68,6 +71,7 @@ export default function App({ api, userId, fileId }: Props) {
         <span className="nc-state" role="status">
           {doc.saving ? 'Saving…' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
         </span>
+        <button type="button" className="nc-btn" aria-pressed={outlineOpen} onClick={() => setOutlineOpen((o) => !o)}>Outline</button>
         <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.text)}>Download copy</button>
         <button type="button" className="nc-btn nc-btn-primary" disabled={saveDisabled} onClick={() => void doc.save()}>Save</button>
       </header>
@@ -86,6 +90,14 @@ export default function App({ api, userId, fileId }: Props) {
       )}
       {doc.notice && <NoticeBanner doc={doc} name={name} />}
 
+      <div className="nc-body">
+      {outlineOpen && (
+        <nav className="nc-outline" aria-label="Outline">
+          {outline.length === 0 ? <p>No headings.</p> : outline.map((h) => (
+            <button key={h.from} type="button" className="nc-outline-item" style={{ paddingLeft: `${h.level}ch` }} onClick={() => editor.current?.reveal(h.from, true)}>{h.text}</button>
+          ))}
+        </nav>
+      )}
       <div className="nc-editor">
         <MarkdownEditor
           ref={editor}
@@ -102,6 +114,7 @@ export default function App({ api, userId, fileId }: Props) {
           onContextMenu={noop}
           nativeContextMenu
         />
+      </div>
       </div>
     </main>
   );

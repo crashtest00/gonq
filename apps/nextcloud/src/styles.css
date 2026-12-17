@@ -21,3 +21,8 @@ body { background: var(--background); color: var(--foreground); font-family: var
 .nc-banner-error { border-left: 4px solid var(--destructive); }
 .nc-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nc-editor { flex: 1; min-height: 0; overflow: auto; }
+
+.nc-body { display: flex; flex: 1; min-height: 0; }
+.nc-outline { flex: none; width: 16rem; overflow: auto; padding: var(--space-2); border-right: 1px solid var(--border); background: var(--surface); }
+.nc-outline-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding-block: var(--space-1); }
+.nc-outline-item:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

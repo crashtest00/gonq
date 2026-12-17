@@ -6,11 +6,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type RemoteFile } from './api';
+import { noticeFor, type Notice } from './host/errors';
 import { clearDrafts, loadDrafts, saveDraft, type Draft } from './drafts';
 
-export type Notice =
-  | { kind: 'conflict'; message: string }
-  | { kind: 'permission' | 'gone' | 'identity' | 'signed-out' | 'failed'; message: string };
+export type { Notice };
 
 export type Phase = { name: 'loading' } | { name: 'ready' } | { name: 'failed'; error: ApiError };
 
@@ -51,25 +50,6 @@ interface Options {
 }
 
 const DRAFT_DELAY_MS = 300;
-
-function noticeFor(e: unknown): { notice: Notice; canWrite?: false; blocked?: true } {
-  const message = e instanceof Error ? e.message : String(e);
-  const kind = e instanceof ApiError ? e.kind : 'server';
-  switch (kind) {
-    case 'conflict':
-      return { notice: { kind: 'conflict', message } };
-    case 'permission':
-      return { notice: { kind: 'permission', message }, canWrite: false };
-    case 'not-found':
-      return { notice: { kind: 'gone', message }, canWrite: false };
-    case 'identity-changed':
-      return { notice: { kind: 'identity', message }, canWrite: false, blocked: true };
-    case 'unauthenticated':
-      return { notice: { kind: 'signed-out', message } };
-    default:
-      return { notice: { kind: 'failed', message } };
-  }
-}
 
 export function useGonqFile({ api, userId, fileId, setEditorText, locked }: Options): GonqFile {
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });

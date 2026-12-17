@@ -44,7 +44,7 @@ describe('createApi', () => {
     await expect(createApi(cfg, f as unknown as typeof fetch).save('text', 'v1')).resolves.toEqual({ version: 'v2' });
     const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1', path: null });
+    expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1', path: null, expectedUser: 'ann' });
   });
 
   it.each([
