@@ -19,16 +19,16 @@ export async function acquireFileLock(fileId: string, locks: LockApi | undefined
   });
 }
 
-export function useFileLock(fileId: string | null): { held: boolean; retry: () => void } {
-  const [held, setHeld] = useState(true);
+export function useFileLock(fileId: string | null, acquire: (fileId: string) => Promise<boolean>): { held: boolean; retry: () => void } {
+  const [held, setHeld] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!fileId) return;
     let live = true;
-    void acquireFileLock(fileId).then((ok) => live && setHeld(ok));
+    void acquire(fileId).then((ok) => live && setHeld(ok));
     return () => {
       live = false;
     };
-  }, [fileId, attempt]);
+  }, [fileId, attempt, acquire]);
   return { held, retry: useCallback(() => setAttempt((n) => n + 1), []) };
 }

@@ -1,4 +1,4 @@
-/** ImageWidget: a Markdown image drawn as the image, loaded through platform/images.ts with a fallback. */
+/** ImageWidget: a Markdown image drawn as the image, loaded through the editor host or the default platform resolver. */
 import { WidgetType } from '@codemirror/view';
 import type { EditorView } from '@codemirror/view';
 import { loadImage } from '../platform/images';
@@ -23,7 +23,8 @@ export class ImageWidget extends WidgetType {
       el.textContent = `🖼 ${this.alt || this.src}`;
       el.title = e instanceof Error ? e.message : `${this.src} could not be loaded`;
     };
-    loadImage(this.src, view.state.facet(editorHost).docPath()).then((url) => {
+    const host = view.state.facet(editorHost);
+    (host.resolveImage ?? loadImage)(this.src, host.docPath()).then((url) => {
       const img = document.createElement('img');
       img.alt = this.alt;
       img.draggable = false;

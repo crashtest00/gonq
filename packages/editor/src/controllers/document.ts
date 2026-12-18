@@ -7,7 +7,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDocument } from '../document/useDocument';
-import { isContentPath, type FileAccess } from '../platform/files';
+import { isContentPath } from '../platform/files';
+import type { FileAccess } from '../document/fileAccess';
 import { GitHubError, ensureSignedIn, parseGithubPath, type GithubDocument } from '../platform/github';
 import { guardClose } from '../platform/lifecycle';
 import { isLocalPath } from '../platform/local';

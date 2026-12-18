@@ -1,17 +1,17 @@
 # Nextcloud host boundary (NC-03)
 
-The browser side (`apps/nextcloud/src`) reaches its host only through the services typed in `src/host/boundary.ts` (`Host`, built by `createHost(api)`). Nothing in `packages/editor`, `apps/desktop` or `apps/mobile` changed.
+The Nextcloud 35.0.4 entry point assembles one Host using `createPageHost` before rendering React. `App` injects the Host into `useGonqFile` and passes its image resolver to the shared Markdown editor.
 
 | Service | Contract | Implementation |
 |---|---|---|
-| `files` (`HostFileAccess`) | `read()` returns `{fileId, name, path, content, version, permissions, userId?}`. `save(content, expectedVersion)` sends `{content, expectedVersion, path, expectedUser}`: `path` is the opened path from the last read, `expectedUser` the opened user. The shared `FileAccess` (pick/save dialogs, paths) is not used: the page opens one file by id. | `src/api.ts` |
-| `images` | `resolve(src, docPath)`: http(s), data and blob resolve; any path beside the document rejects with "not shown in Gonq yet". Boundary only; pictures stored next to the file belong to NC-07..NC-09. | `src/platform/images.ts` (swapped in for the shared module by vite.config.ts) |
-| `identity` | `openedUser` is the page's `data-user-id`, captured when the file opens. Every read answer and every error body that names a `userId` is compared with it; a difference is `identity-changed`, which blocks saving (drafts stay keyed by the opened user). A server that names no user is treated as the same user. | `src/host/identity.ts`, `src/api.ts` |
-| `lifecycle` | Mount/unmount of the page, the one-tab-per-file Web Lock, and the localStorage draft store keyed by user, file and base version. | `src/tabLock.ts`, `src/drafts.ts` |
-| `errors` | `noticeFor(e)` turns any thrown value into the page's error banner notice and its effect on saving. | `src/host/errors.ts` |
+| `files` | Reads the selected file by id. Saves its text with the expected version, opened path and opened user. | `host/boundary.ts`, `api.ts` |
+| `images` | Resolves HTTP(S), data and blob URLs. Relative paths retain their existing error until NC-07 through NC-09. | `platform/images.ts` |
+| `identity` | Captures the opened user. A different user observed in the page, in a read result or in a server error blocks writing for the life of the Host. Responses that omit the user remain compatible. | `host/boundary.ts`, `host/identity.ts`, `api.ts` |
+| `lifecycle` | Acquires the per-file Web Lock, flushes drafts on page hide, offers downloads and stores drafts under the opened user, file and base version. | `host/boundary.ts`, `tabLock.ts`, `drafts.ts` |
+| `errors` | Maps service failures to notices and their effects on saving. | `host/errors.ts` |
 
-**Server side of identity (not done here).** `expectedUser` is sent now and ignored by today's PHP (extra body fields are not bound). For the server to enforce it, `DocumentService::save` should answer 409/403 `{code: "identity_changed", userId: <session user>}` when `expectedUser` differs from the session user, and reads should include `userId`; the client already maps both. This is a backend change outside this ticket.
+The shared editor package provides a versioned mode of `FileAccess` for a file selected by the host. Nextcloud reuses the `useDocument` session for edits, dirty state, write snapshots and reloads. Its page controller owns the version, permissions and draft recovery. The desktop and mobile controller adds platform file pickers, recents and GitHub sign-in, which require native platform modules.
 
-**Shared logic.** CodeMirror, Markdown, tables, embedded comment threads and the outline come from `@gonq/editor` (`editor/MarkdownEditor`, `model/outline`); the page has an Outline toggle over `outlineOf` that calls the editor's `reveal`.
+The client sends `expectedUser` from Host identity on each save and checks the page identity before sending the request. A session change that the page cannot observe requires a user id in the server response. Server enforcement of `expectedUser` is deferred.
 
-**No native code.** The entry point imports no Tauri, GitHub, SSH, keyring, Android-storage or plugin module and none of the import-all-features `commands` barrel, and registers no feature. Enforced by `src/host/noNative.test.ts` (sources) and `scripts/check-bundle.mjs` (built bundle, part of `npm run build -w @gonq/nextcloud`).
+The Nextcloud bundle uses browser adapters for the editor's platform imports. `host/noNative.test.ts` checks source imports, and `scripts/check-bundle.mjs` checks the production bundle for Tauri, GitHub API, SSH, native keyring, Android storage and Rust plugin code.
