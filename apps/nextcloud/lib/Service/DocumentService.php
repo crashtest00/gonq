@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * The open and save logic of Gonq (DocumentService::read / ::save), independent of HTTP.
+ * The open and save logic of Gonq, including size-limited UTF-8 snapshots for reads and conflicts.
  *
  * Why not a DAV PUT with If-Match: on Nextcloud 35.0.4 two concurrent PUTs with the same If-Match ETag can both
  * succeed, because Sabre checks the precondition outside the write lock. save() instead validates file identity
@@ -48,10 +48,6 @@ class DocumentService {
 	 */
 	public function read(string $uid, int $fileId, ?string $path = null): array {
 		$node = $this->resolve($uid, $fileId, $path);
-		if (!($node->getPermissions() & Constants::PERMISSION_READ)) {
-			throw new DocumentException(403, DocumentException::FORBIDDEN, 'No read permission');
-		}
-		$this->assertMarkdown($node);
 		$this->lockWait(fn () => $node->lock(ILockingProvider::LOCK_SHARED));
 		try {
 			return $this->snapshot($uid, $fileId, $node);
@@ -151,15 +147,46 @@ class DocumentService {
 	/** @return array<string,mixed> */
 	private function snapshot(string $uid, int $fileId, File $node): array {
 		$perms = $node->getPermissions();
+		if (!($perms & Constants::PERMISSION_READ)) {
+			throw new DocumentException(403, DocumentException::FORBIDDEN, 'No read permission');
+		}
+		$this->assertMarkdown($node);
+		$info = $this->freshInfo($node);
+		if ($info['size'] > self::MAX_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'File exceeds the 20 MiB limit');
+		}
+		$stream = $node->fopen('rb');
+		if ($stream === false) {
+			throw new DocumentException(503, 'storage_unavailable', 'The file could not be opened');
+		}
+		try {
+			$content = stream_get_contents($stream, self::MAX_BYTES + 1);
+			$complete = feof($stream);
+		} finally {
+			fclose($stream);
+		}
+		if ($content === false) {
+			throw new DocumentException(503, 'storage_unavailable', 'The file could not be read');
+		}
+		if (strlen($content) > self::MAX_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'File exceeds the 20 MiB limit');
+		}
+		if (!$complete) {
+			throw new DocumentException(503, 'storage_unavailable', 'The file could not be read completely');
+		}
+		if (preg_match('//u', $content) !== 1) {
+			throw new DocumentException(422, 'invalid_encoding', 'Only UTF-8 Markdown can be opened in Gonq');
+		}
 		return [
+			'userId' => $uid,
 			'fileId' => $fileId,
 			'path' => $this->userPath($uid, $node),
 			'name' => $node->getName(),
 			'mimetype' => $node->getMimeType(),
-			'content' => (string)$node->getContent(),
+			'content' => $content,
 			'version' => self::versionOf($node),
-			'mtime' => $this->freshInfo($node)['mtime'],
-			'size' => $this->freshInfo($node)['size'],
+			'mtime' => $info['mtime'],
+			'size' => strlen($content),
 			'permissions' => [
 				'read' => (bool)($perms & Constants::PERMISSION_READ),
 				'update' => (bool)($perms & Constants::PERMISSION_UPDATE),
@@ -177,7 +204,7 @@ class DocumentService {
 	private function resolve(string $uid, int $fileId, ?string $path): File {
 		try {
 			$folder = $this->rootFolder->getUserFolder($uid);
-			$candidates = array_values(array_filter($folder->getById($fileId), fn (Node $n) => $n instanceof File));
+			$candidates = array_values(array_filter($folder->getById($fileId), fn (Node $n) => $n instanceof File && $n->getId() === $fileId));
 			if ($candidates === []) {
 				throw new DocumentException(404, DocumentException::NOT_FOUND, 'File not found');
 			}
@@ -205,9 +232,9 @@ class DocumentService {
 	}
 
 	private function userPath(string $uid, Node $node): string {
-		$prefix = '/' . $uid . '/files';
+		$prefix = '/' . $uid . '/files/';
 		$p = $node->getPath();
-		return str_starts_with($p, $prefix) ? substr($p, strlen($prefix)) : $p;
+		return str_starts_with($p, $prefix) ? substr($p, strlen($prefix) - 1) : $p;
 	}
 
 	private function assertUpdatable(Node $node): void {
