@@ -22,6 +22,7 @@ const prev = () => screen.getByRole('button', { name: 'Previous thread' });
 const next = () => screen.getByRole('button', { name: 'Next thread' });
 const shown = (body: string) => waitFor(() => expect(screen.getByText(body)).toBeInTheDocument());
 
+// Jenkins measured 5.83–5.92 s under CPU contention while rendering the app and stepping through six thread changes.
 test('Next shows B, A, C, B; Previous steps back and wraps', async () => {
   const user = await start(doc());
   for (const b of ['body-b', 'body-a', 'body-c', 'body-b']) {
@@ -32,7 +33,7 @@ test('Next shows B, A, C, B; Previous steps back and wraps', async () => {
   await shown('body-c');
   await user.click(prev());
   await shown('body-a');
-});
+}, 20_000);
 
 test('with no thread shown, Previous opens the last open thread; Next the first', async () => {
   const user = await start(doc());
