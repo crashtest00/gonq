@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Test helper for the integration tests: talks to the disposable Nextcloud 35.0.4 started by scripts/run-tests.sh
- * (env GONQ_URL, NEXTCLOUD_ROOT, GONQ_PHP, GONQ_PAUSE_DIR, GONQ_ADMIN_PASS). Provides occ, users, parallel HTTP
+ * (env GONQ_URL, GONQ_SUBDIR_URL, NEXTCLOUD_ROOT, GONQ_PHP, GONQ_PAUSE_DIR, GONQ_ADMIN_PASS). Provides occ, users, parallel HTTP
  * requests (curl_multi), WebDAV helpers and the Gonq open/save calls.
  */
 
@@ -52,15 +52,15 @@ final class Harness {
 	 * @param array<string,string> $headers
 	 * @return array{status:int,headers:array<string,string>,body:string,json:?array}
 	 */
-	public static function http(string $method, string $path, string $user, array $headers = [], ?string $body = null): array {
-		$ch = self::handle($method, $path, $user, $headers, $body);
+	public static function http(string $method, string $path, string $user, array $headers = [], ?string $body = null, ?string $base = null): array {
+		$ch = self::handle($method, $path, $user, $headers, $body, $base);
 		$raw = curl_exec($ch);
 		return self::result($ch, (string)$raw);
 	}
 
-	/** @param array<string,string> $headers */
-	public static function handle(string $method, string $path, string $user, array $headers = [], ?string $body = null): \CurlHandle {
-		$ch = curl_init(self::url() . $path);
+	/** @param array<string,string> $headers  $base replaces the server URL (e.g. GONQ_SUBDIR_URL for the instance under /cloud) */
+	public static function handle(string $method, string $path, string $user, array $headers = [], ?string $body = null, ?string $base = null): \CurlHandle {
+		$ch = curl_init(($base ?? self::url()) . $path);
 		$h = ['OCS-APIRequest: true'];
 		foreach ($headers as $k => $v) {
 			$h[] = "$k: $v";
@@ -176,3 +176,4 @@ final class Harness {
 		return [$p['fileId'], $p['etag'], $path];
 	}
 }
+

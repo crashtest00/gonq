@@ -2,6 +2,8 @@
 <!--
   Gonq for Nextcloud: server side (open/save endpoints and the Files "Open in Gonq" action).
   Targets Nextcloud 35.0.4 only. Disabling or removing the app never touches user files.
+  Icons: img/app.svg and img/app-dark.svg, which Nextcloud finds by name (info.xml has no icon element).
+  <id> must stay the install directory name "gonq" and <version> must equal package.json (scripts/check-versions.test.mjs).
 -->
 <info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>gonq</id>

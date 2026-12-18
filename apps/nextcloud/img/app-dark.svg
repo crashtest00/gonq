@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Gonq speech-bubble mark (the outer shape of assets/logo-micro.svg) as the single-colour icon Nextcloud requires. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#ffffff" fill-rule="evenodd" d="M 2.3098296,2.1657075 H 13.69017 c 1.21551,0 1.81,0.963225 1.81,2.14412 v 5.8276145 c 0,1.1809 -0.594494,2.14647 -1.81,2.14412 H 6.4606301 L 4.1240868,14.37071 V 12.281566 H 2.3098296 c -1.21551,0 -1.81,-0.963222 -1.81,-2.14412 V 4.3098295 c 0,-1.1809 0.59449,-2.14412 1.81,-2.14412 z"/>
+</svg>

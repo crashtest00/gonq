@@ -6,7 +6,8 @@
 #
 # Needs: bash, curl, unzip, sha256sum and PHP >= 8.3 (with pdo_sqlite, curl, gd, zip, mbstring, dom, xml, openssl).
 # Uses `php` from PATH, or $GONQ_PHP. With GONQ_FETCH_PHP=1 a static PHP 8.3 CLI is downloaded when none is usable.
-# Env: GONQ_CACHE_DIR (downloads, default ~/.cache/gonq-nextcloud), GONQ_PORT (default 8089), GONQ_RACE_ROUNDS
+# Env: GONQ_CACHE_DIR (downloads, default ~/.cache/gonq-nextcloud), GONQ_PORT (default 8089; the same instance is also
+# served under the URL subdirectory /cloud on GONQ_PORT+1), GONQ_RACE_ROUNDS
 # (rounds of each randomized race, default 15), GONQ_KEEP=1 (keep the work dir and server for debugging).
 # Downloads are pinned by sha256. Nothing is installed outside GONQ_CACHE_DIR and a temp work dir.
 set -euo pipefail
@@ -51,8 +52,10 @@ fetch "https://download.nextcloud.com/server/releases/nextcloud-$NC_VERSION.zip"
 
 WORK="$(mktemp -d)"
 SERVER_PID=""
+SUBDIR_PID=""
 cleanup() {
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
+  [ -n "$SUBDIR_PID" ] && kill "$SUBDIR_PID" 2>/dev/null || true
   if [ "${GONQ_KEEP:-0}" = 1 ]; then echo "kept $WORK"; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT
@@ -66,10 +69,11 @@ if [ "$UNIT_ONLY" = 0 ]; then
   export GONQ_ADMIN_PASS="$ADMIN_PASS"
   export GONQ_PAUSE_DIR="$WORK/pause"; mkdir -p "$GONQ_PAUSE_DIR"
   export GONQ_URL="http://127.0.0.1:$PORT"
+  export GONQ_SUBDIR_URL="http://127.0.0.1:$((PORT + 1))/cloud"
   occ() { (cd "$NEXTCLOUD_ROOT" && "$PHP" -d memory_limit=512M occ "$@"); }
 
   echo "== installing (SQLite)"
-  mkdir -p "$WORK/data" "$NEXTCLOUD_ROOT/custom_apps"
+  mkdir -p "$WORK/empty" "$WORK/data" "$NEXTCLOUD_ROOT/custom_apps"
   occ maintenance:install --database sqlite --admin-user admin --admin-pass "$ADMIN_PASS" --data-dir "$WORK/data" >/dev/null
   [ -f "$APP_DIR/dist/assets/gonq-editor.js" ] || { echo "build the editor first: npm run build -w @gonq/nextcloud" >&2; exit 2; }
   cp -r "$APP_DIR" "$NEXTCLOUD_ROOT/custom_apps/gonq"
@@ -81,7 +85,8 @@ if [ "$UNIT_ONLY" = 0 ]; then
     ['path' => '$NEXTCLOUD_ROOT/apps', 'url' => '/apps', 'writable' => false],
     ['path' => '$NEXTCLOUD_ROOT/custom_apps', 'url' => '/custom_apps', 'writable' => true],
   ],
-  'trusted_domains' => ['127.0.0.1:$PORT', 'localhost:$PORT'],
+  'trusted_domains' => ['127.0.0.1:$PORT', 'localhost:$PORT', '127.0.0.1:$((PORT + 1))'],
+  'overwritewebroot' => getenv('GONQ_WEBROOT') ?: '',
   'overwrite.cli.url' => '$GONQ_URL',
   'gonq_pause_dir' => '$GONQ_PAUSE_DIR',
   'loglevel' => 2,
@@ -97,10 +102,18 @@ PHPCFG
   echo "== starting server on $GONQ_URL"
   (cd "$NEXTCLOUD_ROOT" && PHP_CLI_SERVER_WORKERS=8 exec "$PHP" -d memory_limit=512M -S "127.0.0.1:$PORT" -t . >"$WORK/server.log" 2>&1) &
   SERVER_PID=$!
+  # The same instance behind a "proxy" that mounts it at /cloud (overwritewebroot, see tests/Integration/subdir-router.php).
+  (cd "$NEXTCLOUD_ROOT" && GONQ_WEBROOT=/cloud PHP_CLI_SERVER_WORKERS=4 exec "$PHP" -d memory_limit=512M -S "127.0.0.1:$((PORT + 1))" -t "$WORK/empty" "$APP_DIR/tests/Integration/subdir-router.php" >"$WORK/server-subdir.log" 2>&1) &
+  SUBDIR_PID=$!
   for _ in $(seq 1 50); do
     curl -fs "$GONQ_URL/status.php" >/dev/null 2>&1 && break
     sleep 0.2
   done
+  for _ in $(seq 1 50); do
+    curl -fs "$GONQ_SUBDIR_URL/status.php" >/dev/null 2>&1 && break
+    sleep 0.2
+  done
+  curl -fs "$GONQ_SUBDIR_URL/status.php" >/dev/null || { echo "subdirectory server did not come up" >&2; cat "$WORK/server-subdir.log" >&2; exit 1; }
   curl -fs "$GONQ_URL/status.php" | grep -q "\"version\":\"$NC_VERSION" || { echo "server did not come up" >&2; cat "$WORK/server.log" >&2; exit 1; }
 fi
 

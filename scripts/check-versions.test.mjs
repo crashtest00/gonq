@@ -1,11 +1,12 @@
 /**
  * Covers version consistency: every workspace package.json, Cargo.toml, tauri.conf.json, the workspace entries in
  * Cargo.lock and package-lock.json must carry one semver, and the Android versionCode in the mobile tauri.conf.json
- * must equal MAJOR*1000000 + MINOR*1000 + PATCH of it (the derivation release-mobile.yml uses). Run by `npm test`.
+ * must equal MAJOR*1000000 + MINOR*1000 + PATCH of it (the derivation release-mobile.yml uses), and the Nextcloud app's
+ * appinfo/info.xml must carry that version, the app id `gonq` (its directory name) and its two icons. Run by `npm test`.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8');
@@ -62,4 +63,20 @@ test('versionCode formula is MAJOR*1000000 + MINOR*1000 + PATCH', () => {
 test('Android versionCode equals MAJOR*1000000 + MINOR*1000 + PATCH', () => {
   const code = json('apps/mobile/src-tauri/tauri.conf.json').bundle?.android?.versionCode;
   assert.equal(code, versionCode(fields['package.json']));
+});
+
+test('Nextcloud appinfo/info.xml version and app id match the package and the app directory', () => {
+  const info = read('apps/nextcloud/appinfo/info.xml').replace(/<!--[\s\S]*?-->/g, '');
+  const tag = (name) => new RegExp(`<${name}>\\s*([^<]+?)\\s*</${name}>`).exec(info)?.[1];
+  const pkg = json('apps/nextcloud/package.json').version;
+  assert.equal(tag('version'), pkg, `apps/nextcloud/appinfo/info.xml <version> is ${tag('version')} but apps/nextcloud/package.json is ${pkg}: bump them together`);
+  assert.equal(tag('id'), 'gonq', `info.xml <id> is ${tag('id')}; it must be "gonq", the directory name Nextcloud installs the app under`);
+});
+
+test('Nextcloud app icons exist in img/ (Nextcloud finds them by name)', () => {
+  for (const f of ['app.svg', 'app-dark.svg']) {
+    const p = `apps/nextcloud/img/${f}`;
+    assert.ok(existsSync(fileURLToPath(new URL(`../${p}`, import.meta.url))), `${p} is missing`);
+    assert.match(read(p), /<svg[\s>]/, `${p} is not an SVG`);
+  }
 });
