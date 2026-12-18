@@ -22,6 +22,19 @@ describe('identity', () => {
     await expect(api.read()).rejects.toMatchObject({ kind: 'identity-changed' });
   });
 
+  it('rejects an in-flight read if the page switches accounts and latches the save block', async () => {
+    let current = 'ann';
+    const fetchFile = vi.fn(async () => {
+      current = 'bo';
+      return json(200, { ...file, userId: 'ann' });
+    });
+    const host = createHost(createApi(cfg, fetchFile), () => current);
+    await expect(host.files.read()).rejects.toMatchObject({ kind: 'identity-changed' });
+    current = 'ann';
+    await expect(host.files.save('draft', 'v1')).rejects.toMatchObject({ kind: 'identity-changed' });
+    expect(fetchFile).toHaveBeenCalledTimes(1);
+  });
+
   it('save sends the opened user and maps an error answered for another user to identity-changed', async () => {
     const f = vi.fn(async (_u: string, init: RequestInit) => (init.method === 'GET' ? json(200, { ...file, userId: 'ann' }) : json(409, { code: 'conflict', userId: 'bo' })));
     const api = createApi(cfg, f as unknown as typeof fetch);

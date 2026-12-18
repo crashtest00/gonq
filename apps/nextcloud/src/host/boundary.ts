@@ -1,6 +1,6 @@
 /**
  * The Nextcloud host boundary: the one list of services the page gets from its host, as types. `HostFileAccess` (read + save with the
- * version and opened-path contract, implemented by api.ts), `HostImages` (document-relative image resolution, platform/images.ts),
+ * opened-account, version and opened-path contract, implemented by api.ts), `HostImages` (document-relative image resolution, platform/images.ts),
  * `HostIdentity` (user captured at open), `HostLifecycle` (tab lock and draft store, tabLock.ts / drafts.ts) and `HostErrors`
  * (host.errors.noticeFor -> the page's error banner). `createHost` assembles them; main.tsx and tests build the page from a `Host`.
  * Documented in docs/nextcloud-host-boundary.md.
@@ -95,6 +95,7 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
       read: async () => {
         assertIdentity(currentUser());
         const file = await api.read().catch(checkFailure);
+        assertIdentity(currentUser());
         assertIdentity(file.userId);
         return file;
       },

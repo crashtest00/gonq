@@ -2,7 +2,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { docText, settleEditors, type as typeInEditor } from '@gonq/editor/testing/editor';
+import { docText, select, settleEditors, type as typeInEditor } from '@gonq/editor/testing/editor';
 import App from './App';
 import { createHost } from './host/boundary';
 import { ApiError, createApi, type Api, type RemoteFile } from './api';
@@ -69,6 +69,49 @@ describe('Nextcloud page', () => {
     await user.click(screen.getByRole('button', { name: 'Discard draft' }));
     expect(loadDrafts('ann', '42')).toEqual([]);
     expect(screen.queryByText(/Unsaved edits from/)).not.toBeInTheDocument();
+  });
+
+  it('round trips BOM, Unicode and CRLF through the shared editor and download', async () => {
+    const api = fakeApi(file({ content: '\uFEFFcafé\r\n日本語\r\n' }));
+    const host = createHost(api);
+    const download = vi.spyOn(host.lifecycle, 'downloadText').mockImplementation(() => {});
+    const user = await open(api, host);
+    expect(docText()).toBe('\uFEFFcafé\n日本語\n');
+    await user.click(screen.getByRole('button', { name: 'Download copy' }));
+    expect(download).toHaveBeenCalledWith('notes.md', '\uFEFFcafé\r\n日本語\r\n');
+    select(1);
+    typeInEditor('é');
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    await user.click(saveBtn());
+    expect(api.save).toHaveBeenCalledWith('\uFEFFécafé\r\n日本語\r\n', 'v1', 'ann');
+  });
+
+  it('opens an empty shared file with its visible name, path and read-only editor', async () => {
+    await open(fakeApi(file({
+      name: 'shared.md', path: '/Shared/shared.md', content: '', permissions: { read: true, update: false },
+    })));
+    expect(docText()).toBe('');
+    expect(screen.getByRole('heading', { name: 'shared.md' })).toHaveAttribute('title', '/Shared/shared.md');
+    expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'false');
+    expect(saveBtn()).toBeDisabled();
+  });
+
+  it.each([
+    { status: 422, code: 'invalid_encoding', message: 'Only UTF-8 Markdown can be opened in Gonq' },
+    { status: 413, code: 'too_large', message: 'File exceeds the 20 MiB limit' },
+    { status: 400, code: 'bad_request', message: 'Invalid file id or path' },
+  ])('shows $code before editing and binds the retry to the original account', async ({ status, code, message }) => {
+    const fetchFile = vi.fn(async (_url: RequestInfo | URL) => Response.json({ code, message }, { status }));
+    fetchFile.mockResolvedValueOnce(Response.json({ code, message }, { status }))
+      .mockResolvedValueOnce(Response.json({ code: 'account_mismatch', userId: 'bo' }, { status: 409 }));
+    const api = createApi({ apiBase: '/api', fileId: '42', fileUrl: null, userId: 'ann', requestToken: 'token' }, fetchFile);
+    render(<App host={createHost(api)} fileId="42" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByTestId('editor')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/different user/);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(fetchFile.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('expectedUser'))).toEqual(['ann', 'ann']);
   });
 
   it('keeps the draft when a save fails', async () => {
@@ -175,7 +218,7 @@ describe('Nextcloud page', () => {
     const fetchFile = vi.fn(async (_url: string, init?: RequestInit) =>
       init?.method === 'PUT'
         ? Response.json({ code: 'conflict', userId: 'bo' }, { status: 409 })
-        : Response.json(file()),
+        : Response.json(file({ userId: 'ann' })),
     );
     const api = createApi({ apiBase: '/api', fileId: '42', fileUrl: null, userId: 'ann', requestToken: 'token' }, fetchFile as typeof fetch);
     const user = await open(api);

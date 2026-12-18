@@ -24,7 +24,7 @@ export interface RemoteFile {
   /** Opaque version (the ETag): sent back as `expectedVersion` on save. */
   version: string;
   permissions: { read: boolean; update: boolean };
-  /** The Nextcloud user the server answered for, when the backend says (optional; see docs/nextcloud-host-boundary.md). */
+  /** The Nextcloud user the server answered for. */
   userId?: string;
 }
 
@@ -89,7 +89,7 @@ function kindOf(status: number, body: ErrorBody): ApiErrorKind {
 }
 
 export interface Api {
-  /** The user the file was opened as (the page's user id): captured at construction, sent with each request as `expectedUser`. */
+  /** The user the file was opened as (the page's user id): captured at construction, sent with every read and save as `expectedUser`. */
   readonly openedUser: string;
   read(): Promise<RemoteFile>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
@@ -126,16 +126,38 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     }
     return body as T;
   }
+  const validateRoute = () => {
+    if (!cfg.fileId || !/^[1-9][0-9]*$/.test(cfg.fileId) || !Number.isSafeInteger(Number(cfg.fileId))) {
+      throw new ApiError('not-found', 'Invalid Nextcloud file ID. Open the file from the Files app.');
+    }
+    if (!openedUser) throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
+  };
   return {
     openedUser,
     read: async () => {
-      const readUrl = openedUser ? `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ expectedUser: openedUser })}` : url;
-      const f = await call<RemoteFile>({ method: 'GET' }, readUrl);
-      assertSameUser(openedUser, f.userId);
+      validateRoute();
+      const readUrl = new URL(url, location.href);
+      readUrl.searchParams.set('expectedUser', openedUser);
+      const f = await call<Omit<RemoteFile, 'fileId'> & { fileId: number | string }>({ method: 'GET' }, readUrl.href);
+      if (!f || typeof f !== 'object') throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+      if (f.userId !== openedUser) throw new ApiError('identity-changed', MESSAGES['identity-changed']);
+      if (String(f.fileId) !== cfg.fileId || typeof f.name !== 'string' || typeof f.path !== 'string' ||
+          typeof f.content !== 'string' || typeof f.version !== 'string' || !f.version ||
+          typeof f.permissions?.read !== 'boolean' || typeof f.permissions.update !== 'boolean') {
+        throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+      }
+      if (!f.permissions.read) throw new ApiError('permission', MESSAGES.permission);
       openedPath = f.path;
-      return f;
+      return { ...f, fileId: String(f.fileId) };
     },
-    save: (content, expectedVersion, expectedUser = openedUser) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: expectedUser || undefined }) }),
+    save: async (content, expectedVersion, expectedUser = openedUser) => {
+      validateRoute();
+      assertSameUser(openedUser, expectedUser);
+      return call<{ version: string }>({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: openedUser }),
+      });
+    },
   };
 }
