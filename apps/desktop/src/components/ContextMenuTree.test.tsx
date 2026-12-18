@@ -7,7 +7,6 @@ import { caretAt, selectText, settleEditors, editorView } from '@gonq/editor/tes
 
 const state = vi.hoisted(() => ({ tauri: false }));
 vi.mock('@gonq/editor/platform/tauri', () => ({ isTauri: () => state.tauri }));
-vi.setConfig({ testTimeout: 60000 });
 
 const DOC = [
   '# Title',
@@ -72,6 +71,7 @@ async function capture(): Promise<Record<string, string[]>> {
   return states;
 }
 
+// Capturing native and web menu states took up to 14.24 s under four-way single-CPU contention.
 test('the right-click menu is the same in every state, native or web', async () => {
   state.tauri = false;
   const web = await capture();
@@ -87,4 +87,4 @@ test('the right-click menu is the same in every state, native or web', async () 
   (window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   const native = await capture();
   expect(native).toEqual(web);
-});
+}, 30_000);
