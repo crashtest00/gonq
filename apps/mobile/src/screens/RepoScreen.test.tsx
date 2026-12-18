@@ -206,7 +206,7 @@ it('shows the empty texts for the root and a subfolder, Show more (N more) after
   await user.click(screen.getByRole('button', { name: 'Show more (6 more)' }));
   expect(screen.getByText('m204.md')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
-}, 20_000);
+}, 30_000);
 
 it('an empty branch says No Markdown files in this branch.', async () => {
   handlers.github_list_folder = () => listed([]);

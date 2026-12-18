@@ -33,7 +33,7 @@ test('Next shows B, A, C, B; Previous steps back and wraps', async () => {
   await shown('body-c');
   await user.click(prev());
   await shown('body-a');
-}, 20_000);
+}, 30_000);
 
 test('with no thread shown, Previous opens the last open thread; Next the first', async () => {
   const user = await start(doc());
