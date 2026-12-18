@@ -21,7 +21,7 @@ describe('readConfig', () => {
 describe('createApi', () => {
   it('uses the generated file URL and sends the opened path with the save', async () => {
     const f = vi.fn(async (_u: string, init: RequestInit) =>
-      new Response(JSON.stringify(init.method === 'GET' ? { fileId: '42', path: '/Notes/a.md', content: '', version: 'v1', permissions: { read: true, update: true } } : { version: 'v2' })),
+      new Response(JSON.stringify(init.method === 'GET' ? { fileId: 42, userId: 'ann', name: 'a.md', path: '/Notes/a.md', content: '', version: 'v1', permissions: { read: true, update: true } } : { version: 'v2' })),
     );
     const api = createApi({ ...cfg, fileUrl: '/sub/index.php/apps/gonq/api/v1/files/42' }, f as unknown as typeof fetch);
     await api.read();
@@ -31,13 +31,42 @@ describe('createApi', () => {
   });
 
   it('reads the file', async () => {
-    const f = reply(200, { fileId: '42', content: '# Hi', version: 'v1', permissions: { read: true, update: true } });
+    const f = reply(200, { fileId: 42, userId: 'ann', name: 'a.md', path: '/a.md', content: '# Hi', version: 'v1', permissions: { read: true, update: true } });
     const file = await createApi(cfg, f as unknown as typeof fetch).read();
     expect(file.content).toBe('# Hi');
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('/index.php/apps/gonq/api/v1/files/42');
+    expect(new URL(url).pathname).toBe('/index.php/apps/gonq/api/v1/files/42');
+    expect(new URL(url).searchParams.get('expectedUser')).toBe('ann');
+    expect(file.fileId).toBe('42');
     expect((init.headers as Record<string, string>).requesttoken).toBe('tok');
   });
+
+  it.each(['0', '-1', '4/2', '1e2', '9007199254740993'])('rejects invalid route file ID %s before fetching', async (fileId) => {
+    const fetchFile = reply(200, {});
+    await expect(createApi({ ...cfg, fileId }, fetchFile).read()).rejects.toThrow(/Invalid Nextcloud file ID/);
+    expect(fetchFile).not.toHaveBeenCalled();
+  });
+
+  it('replaces any existing account query parameter and preserves other parameters', async () => {
+    const fetchFile = reply(409, { code: 'account_mismatch', userId: 'bo' });
+    const api = createApi({ ...cfg, userId: 'ann+qa@example.test', fileUrl: '/sub/files/42?x=1&expectedUser=bo' }, fetchFile);
+    await expect(api.read()).rejects.toMatchObject({ kind: 'identity-changed' });
+    const [url] = fetchFile.mock.calls[0] as unknown as [string];
+    expect(new URL(url).pathname).toBe('/sub/files/42');
+    expect([...new URL(url).searchParams]).toEqual([['x', '1'], ['expectedUser', 'ann+qa@example.test']]);
+  });
+
+  it('requires the account on a successful read', async () => {
+    const api = createApi(cfg, reply(200, { content: 'unverified' }));
+    await expect(api.read()).rejects.toMatchObject({ kind: 'identity-changed' });
+  });
+
+  it.each([null, { userId: 'ann', fileId: 43 }, { userId: 'ann', fileId: 42, content: null }])(
+    'rejects an invalid successful file response (%j)',
+    async (body) => {
+      await expect(createApi(cfg, reply(200, body)).read()).rejects.toMatchObject({ kind: 'server' });
+    },
+  );
 
   it('saves with the expected version', async () => {
     const f = reply(200, { version: "v2" });

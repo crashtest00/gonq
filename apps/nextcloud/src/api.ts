@@ -24,7 +24,7 @@ export interface RemoteFile {
   /** Opaque version (the ETag): sent back as `expectedVersion` on save. */
   version: string;
   permissions: { read: boolean; update: boolean };
-  /** The Nextcloud user the server answered for, when the backend says (optional; see docs/nextcloud-host-boundary.md). */
+  /** The Nextcloud user the server answered for. */
   userId?: string;
 }
 
@@ -78,6 +78,7 @@ interface ErrorBody {
 }
 
 function kindOf(status: number, body: ErrorBody): ApiErrorKind {
+  if (body.code === 'account_mismatch') return 'identity-changed';
   if (body.code === 'identity_changed') return 'not-found'; // the file was moved or replaced under its id
   if (body.code === 'locked' || status === 423) return 'locked';
   if (status === 401) return 'unauthenticated';
@@ -88,7 +89,7 @@ function kindOf(status: number, body: ErrorBody): ApiErrorKind {
 }
 
 export interface Api {
-  /** The user the file was opened as (the page's user id): captured at construction, sent with every save as `expectedUser`. */
+  /** The user the file was opened as (the page's user id): captured at construction, sent with every read and save as `expectedUser`. */
   readonly openedUser: string;
   read(): Promise<RemoteFile>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
@@ -100,10 +101,10 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
   const openedUser = cfg.userId;
   /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
   let openedPath: string | null = null;
-  async function call<T>(init: RequestInit): Promise<T> {
+  async function call<T>(init: RequestInit, requestUrl = url): Promise<T> {
     let res: Response;
     try {
-      res = await fetchImpl(url, {
+      res = await fetchImpl(requestUrl, {
         credentials: 'same-origin',
         ...init,
         headers: { Accept: 'application/json', requesttoken: cfg.requestToken, 'OCS-APIRequest': 'true', ...(init.headers as Record<string, string>) },
@@ -125,15 +126,38 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     }
     return body as T;
   }
+  const validateRoute = () => {
+    if (!cfg.fileId || !/^[1-9][0-9]*$/.test(cfg.fileId) || !Number.isSafeInteger(Number(cfg.fileId))) {
+      throw new ApiError('not-found', 'Invalid Nextcloud file ID. Open the file from the Files app.');
+    }
+    if (!openedUser) throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
+  };
   return {
     openedUser,
     read: async () => {
-      const f = await call<RemoteFile>({ method: 'GET' });
-      assertSameUser(openedUser, f.userId);
+      validateRoute();
+      const readUrl = new URL(url, location.href);
+      readUrl.searchParams.set('expectedUser', openedUser);
+      const f = await call<Omit<RemoteFile, 'fileId'> & { fileId: number | string }>({ method: 'GET' }, readUrl.href);
+      if (!f || typeof f !== 'object') throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+      if (f.userId !== openedUser) throw new ApiError('identity-changed', MESSAGES['identity-changed']);
+      if (String(f.fileId) !== cfg.fileId || typeof f.name !== 'string' || typeof f.path !== 'string' ||
+          typeof f.content !== 'string' || typeof f.version !== 'string' || !f.version ||
+          typeof f.permissions?.read !== 'boolean' || typeof f.permissions.update !== 'boolean') {
+        throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+      }
+      if (!f.permissions.read) throw new ApiError('permission', MESSAGES.permission);
       openedPath = f.path;
-      return f;
+      return { ...f, fileId: String(f.fileId) };
     },
-    save: (content, expectedVersion, expectedUser = openedUser) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser }) }),
+    save: async (content, expectedVersion, expectedUser = openedUser) => {
+      validateRoute();
+      assertSameUser(openedUser, expectedUser);
+      return call<{ version: string }>({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: openedUser }),
+      });
+    },
   };
 }

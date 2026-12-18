@@ -61,7 +61,7 @@ export default function App({ host, fileId }: Props) {
           {doc.saving ? 'Saving…' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
         </span>
         <button type="button" className="nc-btn" aria-pressed={outlineOpen} onClick={() => setOutlineOpen((o) => !o)}>Outline</button>
-        <button type="button" className="nc-btn" onClick={() => host.lifecycle.downloadText(name, doc.text)}>Download copy</button>
+        <button type="button" className="nc-btn" onClick={() => host.lifecycle.downloadText(name, doc.fileText())}>Download copy</button>
         <button type="button" className="nc-btn nc-btn-primary" disabled={saveDisabled} onClick={() => void doc.save()}>Save</button>
       </header>
 
@@ -126,7 +126,7 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
   const n = doc.notice!;
   const keep = <p>Nothing was lost: your text is still in the editor and kept as a draft on this device.</p>;
   const download = (
-    <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.text)}>Download my text</button>
+    <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.fileText())}>Download my text</button>
   );
   if (n.kind === 'conflict') {
     return (

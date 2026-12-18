@@ -1,5 +1,5 @@
 /**
- * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for text and tracks the base version, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
+ * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for editor text and original line endings and tracks the base version, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
  * backend error into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
  * Unsaved text is never dropped: any failed save keeps the draft, and taking the server's copy re-offers the replaced text as a draft.
  */
@@ -20,6 +20,8 @@ export interface GonqFile {
   /** The text the editor starts with (the saved text); later changes arrive through `setEditorText`. */
   initialText: string;
   text: string;
+  /** Returns the text with the file line endings restored for download. */
+  fileText(): string;
   dirty: boolean;
   canWrite: boolean;
   identityBlocked: boolean;
@@ -97,11 +99,13 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     }
     let current = true;
     setPhase({ name: 'loading' });
+    setCanWrite(false);
     files.read().then(
       (f) => {
         if (!current) return;
         setFile({ fileId: f.fileId, name: f.name, path: f.path });
-        setInitialText(f.content);
+        const editorText = normalizeEol(f.content);
+        setInitialText(editorText);
         const opened = { name: f.name, path: f.path, text: f.content };
         const id = peekTabs()[0]?.id;
         if (id === undefined) open(opened);
@@ -109,7 +113,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
         setVersion(f.version);
         setCanWrite(f.permissions.update);
         setNotice(null);
-        const recovered = drafts.load(fileId).filter((d) => d.text !== f.content);
+        const recovered = drafts.load(fileId).filter((d) => normalizeEol(d.text) !== editorText);
         setDraftOffer(recovered[0] ?? null);
         setPhase({ name: 'ready' });
       },
@@ -195,11 +199,12 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       const mine = peek(activeId)?.text;
       if (fileId) {
         if (live.current.version !== latest.version) drafts.clear(fileId, live.current.version);
-        if (mine !== undefined && mine !== latest.content) {
+        if (mine !== undefined && normalizeEol(mine) !== normalizeEol(latest.content)) {
           drafts.save({ fileId, baseVersion: latest.version, text: mine, savedAt: Date.now() });
         }
       }
       reloaded(activeId, { name: latest.name, path: latest.path, text: latest.content });
+      setFile({ fileId: latest.fileId, name: latest.name, path: latest.path });
       setVersion(latest.version);
       setCanWrite(latest.permissions.update);
       setEditor.current(normalizeEol(latest.content));
@@ -218,6 +223,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     file,
     initialText,
     text,
+    fileText: () => activeId === null ? '' : (peek(activeId)?.text ?? ''),
     dirty,
     canWrite: canWrite && !locked && !identityBlocked,
     identityBlocked,
@@ -235,7 +241,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     restoreDraft: () => {
       if (!draftOffer) return;
       if (fileId) drafts.clear(fileId, draftOffer.baseVersion); // rewritten under the current version by the next persist
-      setEditor.current(draftOffer.text);
+      setEditor.current(normalizeEol(draftOffer.text));
       replaceText(draftOffer.text);
       setDraftOffer(null);
     },

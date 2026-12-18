@@ -9,14 +9,20 @@ const DOC = `# Title\n\n## Sub\n\n- one\n- two\n\n1. first\n2. second\n\n| a | b
 const SELECTORS = ['.cm-heading-1', '.cm-heading-2', '.cm-bullet', '.cm-list-number', '.cm-list-box', '.cm-table', '.cm-table th', '.cm-thread-marker'];
 
 async function mockBackend(page: Page, opts: { update?: boolean; saves?: unknown[] } = {}) {
-  await page.route('**/apps/gonq/api/files/42', async (route) => {
+  await page.addInitScript(() => {
+    const setUser = () => document.getElementById('gonq-root')?.setAttribute('data-user-id', 'ann');
+    document.addEventListener('DOMContentLoaded', setUser, { once: true });
+    new MutationObserver(setUser).observe(document, { childList: true, subtree: true });
+  });
+  await page.route(/\/apps\/gonq\/api\/v1\/files\/42(?:\?|$)/, async (route) => {
     const req = route.request();
     if (req.method() === 'PUT') {
       opts.saves?.push(req.postDataJSON());
       return route.fulfill({ json: { version: 'v2' } });
     }
+    expect(new URL(req.url()).searchParams.get('expectedUser')).toBe('ann');
     return route.fulfill({
-      json: { fileId: '42', name: 'notes.md', path: '/Notes/notes.md', content: DOC, version: 'v1', permissions: { read: true, update: opts.update ?? true } },
+      json: { fileId: 42, userId: 'ann', name: 'notes.md', path: '/Notes/notes.md', content: DOC, version: 'v1', permissions: { read: true, update: opts.update ?? true } },
     });
   });
 }
@@ -60,7 +66,7 @@ test('Save is explicit and sends the expected version', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   expect(saves).toHaveLength(1);
-  expect(saves[0]).toMatchObject({ expectedVersion: 'v1' });
+  expect(saves[0]).toMatchObject({ expectedVersion: 'v1', expectedUser: 'ann' });
   expect((saves[0] as { content: string }).content.startsWith('Hello ')).toBe(true);
 });
 
