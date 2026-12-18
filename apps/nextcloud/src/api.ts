@@ -78,6 +78,7 @@ interface ErrorBody {
 }
 
 function kindOf(status: number, body: ErrorBody): ApiErrorKind {
+  if (body.code === 'account_mismatch') return 'identity-changed';
   if (body.code === 'identity_changed') return 'not-found'; // the file was moved or replaced under its id
   if (body.code === 'locked' || status === 423) return 'locked';
   if (status === 401) return 'unauthenticated';
@@ -88,7 +89,7 @@ function kindOf(status: number, body: ErrorBody): ApiErrorKind {
 }
 
 export interface Api {
-  /** The user the file was opened as (the page's user id): captured at construction, sent with every save as `expectedUser`. */
+  /** The user the file was opened as (the page's user id): captured at construction, sent with each request as `expectedUser`. */
   readonly openedUser: string;
   read(): Promise<RemoteFile>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
@@ -100,10 +101,10 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
   const openedUser = cfg.userId;
   /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
   let openedPath: string | null = null;
-  async function call<T>(init: RequestInit): Promise<T> {
+  async function call<T>(init: RequestInit, requestUrl = url): Promise<T> {
     let res: Response;
     try {
-      res = await fetchImpl(url, {
+      res = await fetchImpl(requestUrl, {
         credentials: 'same-origin',
         ...init,
         headers: { Accept: 'application/json', requesttoken: cfg.requestToken, 'OCS-APIRequest': 'true', ...(init.headers as Record<string, string>) },
@@ -128,12 +129,13 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
   return {
     openedUser,
     read: async () => {
-      const f = await call<RemoteFile>({ method: 'GET' });
+      const readUrl = openedUser ? `${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ expectedUser: openedUser })}` : url;
+      const f = await call<RemoteFile>({ method: 'GET' }, readUrl);
       assertSameUser(openedUser, f.userId);
       openedPath = f.path;
       return f;
     },
     save: (content, expectedVersion, expectedUser = openedUser) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser }) }),
+      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: expectedUser || undefined }) }),
   };
 }

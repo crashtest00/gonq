@@ -63,7 +63,13 @@ class DocumentServiceTest extends TestCase {
 		$file->method('getName')->willReturnCallback(fn () => $this->name);
 		$file->method('getPath')->willReturnCallback(fn () => $this->path);
 		$file->method('getMimeType')->willReturnCallback(fn () => $this->mime);
-		$file->method('getContent')->willReturn('# hello');
+		$file->method('getId')->willReturn(12);
+		$file->method('fopen')->willReturnCallback(function () {
+			$stream = fopen('php://memory', 'w+b');
+			fwrite($stream, '# hello');
+			rewind($stream);
+			return $stream;
+		});
 		$file->method('getStorage')->willReturn($storage);
 		$file->method('getInternalPath')->willReturn('notes/a.md');
 		$file->method('getEtag')->willReturn('unused');

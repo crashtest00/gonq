@@ -35,7 +35,7 @@ describe('createApi', () => {
     const file = await createApi(cfg, f as unknown as typeof fetch).read();
     expect(file.content).toBe('# Hi');
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('/index.php/apps/gonq/api/v1/files/42');
+    expect(url).toBe('/index.php/apps/gonq/api/v1/files/42?expectedUser=ann');
     expect((init.headers as Record<string, string>).requesttoken).toBe('tok');
   });
 
@@ -54,6 +54,7 @@ describe('createApi', () => {
     [404, {}, 'not-found'],
     [401, {}, 'unauthenticated'],
     [404, { code: 'identity_changed' }, 'not-found'],
+    [409, { code: 'account_mismatch', userId: 'bob' }, 'identity-changed'],
     [423, { code: 'locked' }, 'locked'],
     [500, {}, 'server'],
   ])('maps %i %j to %s', async (status, body, kind) => {
