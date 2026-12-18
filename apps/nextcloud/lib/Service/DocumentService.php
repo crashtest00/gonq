@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * The open and save logic of Gonq (DocumentService::read / ::save), independent of HTTP.
+ * The open and save logic of Gonq (DocumentService::read / ::save), scoped to the authenticated user.
+ * Snapshots enforce the Markdown size and UTF-8 requirements before exposing any content.
  *
  * Why not a DAV PUT with If-Match: on Nextcloud 35.0.4 two concurrent PUTs with the same If-Match ETag can both
  * succeed, because Sabre checks the precondition outside the write lock. save() instead validates file identity
@@ -48,13 +49,11 @@ class DocumentService {
 	 */
 	public function read(string $uid, int $fileId, ?string $path = null): array {
 		$node = $this->resolve($uid, $fileId, $path);
-		if (!($node->getPermissions() & Constants::PERMISSION_READ)) {
-			throw new DocumentException(403, DocumentException::FORBIDDEN, 'No read permission');
-		}
-		$this->assertMarkdown($node);
 		$this->lockWait(fn () => $node->lock(ILockingProvider::LOCK_SHARED));
 		try {
-			return $this->snapshot($uid, $fileId, $node);
+			$current = $this->resolve($uid, $fileId, $this->userPath($uid, $node));
+			$this->assertSameStorageFile($current, $node);
+			return $this->snapshot($uid, $fileId, $current);
 		} finally {
 			$this->unlockQuietly($node, ILockingProvider::LOCK_SHARED);
 		}
@@ -134,9 +133,7 @@ class DocumentService {
 	/** Re-resolve by id and re-check everything that must hold at the moment of writing. */
 	private function validate(string $uid, int $fileId, ?string $path, string $expected, File $locked): void {
 		$node = $this->resolve($uid, $fileId, $path);
-		if ($node->getInternalPath() !== $locked->getInternalPath() || $node->getStorage()->getId() !== $locked->getStorage()->getId()) {
-			throw new DocumentException(404, DocumentException::IDENTITY_CHANGED, 'The file was moved or replaced');
-		}
+		$this->assertSameStorageFile($node, $locked);
 		$this->assertUpdatable($node);
 		// Pick up a change made behind the cache (e.g. external storage) before comparing versions.
 		$node->getStorage()->getUpdater()->update($node->getInternalPath());
@@ -148,21 +145,57 @@ class DocumentService {
 		}
 	}
 
+	private function assertSameStorageFile(File $node, File $locked): void {
+		if ($node->getInternalPath() !== $locked->getInternalPath() || $node->getStorage()->getId() !== $locked->getStorage()->getId()) {
+			throw new DocumentException(404, DocumentException::IDENTITY_CHANGED, 'The file was moved or replaced');
+		}
+	}
+
 	/** @return array<string,mixed> */
 	private function snapshot(string $uid, int $fileId, File $node): array {
+		if (!$node->isReadable()) {
+			throw new DocumentException(403, DocumentException::FORBIDDEN, 'No read permission');
+		}
+		$this->assertMarkdown($node);
+		$info = $this->freshInfo($node);
+		if ($info['size'] > self::MAX_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'Markdown files larger than 20 MiB cannot be opened');
+		}
+
+		// Bound the actual read too, since some storage providers report stale or unknown sizes.
+		$stream = $node->fopen('rb');
+		if ($stream === false) {
+			throw new DocumentException(503, DocumentException::UNAVAILABLE, 'The file could not be read');
+		}
+		try {
+			$content = stream_get_contents($stream, self::MAX_BYTES + 1);
+			if ($content === false || (!feof($stream) && strlen($content) <= self::MAX_BYTES)) {
+				throw new DocumentException(503, DocumentException::UNAVAILABLE, 'The file could not be read');
+			}
+		} finally {
+			fclose($stream);
+		}
+		if (strlen($content) > self::MAX_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'Markdown files larger than 20 MiB cannot be opened');
+		}
+		if (preg_match('//u', $content) !== 1) {
+			throw new DocumentException(415, DocumentException::INVALID_ENCODING, 'Gonq can only open UTF-8 Markdown files');
+		}
+
 		$perms = $node->getPermissions();
 		return [
+			'userId' => $uid,
 			'fileId' => $fileId,
 			'path' => $this->userPath($uid, $node),
 			'name' => $node->getName(),
 			'mimetype' => $node->getMimeType(),
-			'content' => (string)$node->getContent(),
+			'content' => $content,
 			'version' => self::versionOf($node),
-			'mtime' => $this->freshInfo($node)['mtime'],
-			'size' => $this->freshInfo($node)['size'],
+			'mtime' => $info['mtime'],
+			'size' => strlen($content),
 			'permissions' => [
-				'read' => (bool)($perms & Constants::PERMISSION_READ),
-				'update' => (bool)($perms & Constants::PERMISSION_UPDATE),
+				'read' => true,
+				'update' => $node->isUpdateable(),
 				'delete' => (bool)($perms & Constants::PERMISSION_DELETE),
 				'share' => (bool)($perms & Constants::PERMISSION_SHARE),
 			],

@@ -25,6 +25,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class DocumentServiceTest extends TestCase {
+	private string $content = '# hello';
 	private string $etag = 'e1';
 	private int $perms = Constants::PERMISSION_ALL;
 	private string $path = '/admin/files/notes/a.md';
@@ -63,7 +64,13 @@ class DocumentServiceTest extends TestCase {
 		$file->method('getName')->willReturnCallback(fn () => $this->name);
 		$file->method('getPath')->willReturnCallback(fn () => $this->path);
 		$file->method('getMimeType')->willReturnCallback(fn () => $this->mime);
-		$file->method('getContent')->willReturn('# hello');
+		$file->method('isReadable')->willReturnCallback(fn () => (bool)($this->perms & Constants::PERMISSION_READ));
+		$file->method('fopen')->willReturnCallback(function () {
+			$stream = fopen('php://temp', 'w+b');
+			fwrite($stream, $this->content);
+			rewind($stream);
+			return $stream;
+		});
 		$file->method('getStorage')->willReturn($storage);
 		$file->method('getInternalPath')->willReturn('notes/a.md');
 		$file->method('getEtag')->willReturn('unused');
@@ -106,6 +113,13 @@ class DocumentServiceTest extends TestCase {
 		$this->assertSame('e1', $r['version']);
 		$this->assertSame('/notes/a.md', $r['path']);
 		$this->assertSame(['read' => true, 'update' => true, 'delete' => true, 'share' => true], $r['permissions']);
+	}
+
+	public function testReadEnforcesByteLimitEvenWhenCachedSizeIsStale(): void {
+		$this->content = str_repeat('x', DocumentService::MAX_BYTES);
+		$this->assertSame(DocumentService::MAX_BYTES, $this->service->read('admin', 12)['size']);
+		$this->content .= 'x';
+		$this->fails(413, 'too_large', fn () => $this->service->read('admin', 12));
 	}
 
 	public function testReadOnlyUserSeesUpdateFalse(): void {

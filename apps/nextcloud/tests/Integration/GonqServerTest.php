@@ -30,6 +30,8 @@ class GonqServerTest extends TestCase {
 		$r = Harness::open('alice', $id, $path);
 		$this->assertSame(200, $r['status']);
 		$this->assertSame($id, $r['json']['fileId']);
+		$this->assertSame('alice', $r['json']['userId']);
+		$this->assertSame(basename($path), $r['json']['name']);
 		$this->assertSame("# hello\n", $r['json']['content']);
 		$this->assertSame($etag, $r['json']['version']);
 		$this->assertSame($path, $r['json']['path']);
@@ -56,12 +58,79 @@ class GonqServerTest extends TestCase {
 	}
 
 	public function testOpenRequiresAuthenticationAndHidesOtherUsersFiles(): void {
-		[$id] = Harness::newFile('alice');
+		[$id, $etag, $path] = Harness::newFile('alice');
 		$ch = curl_init(Harness::url() . Harness::gonqPath($id));
 		curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['OCS-APIRequest: true']]);
 		curl_exec($ch);
 		$this->assertContains(curl_getinfo($ch, CURLINFO_RESPONSE_CODE), [401, 403, 302]);
 		$this->assertSame(404, Harness::open('bob', $id)['status']);
+		$this->assertSame(404, Harness::save('bob', $id, 'foreign write', $etag, null)['status']);
+		$this->assertSame($etag, Harness::davProps('alice', $path)['etag']);
+	}
+
+	public function testReadValidatesBytesBeforeReturningContent(): void {
+		foreach (["", "\xef\xbb\xbf# ü\r\nlast\r"] as $content) {
+			[$id, $etag] = Harness::newFile('alice', $content);
+			$r = Harness::open('alice', $id);
+			$this->assertSame(200, $r['status'], $r['body']);
+			$this->assertSame($content, $r['json']['content']);
+			$this->assertSame($etag, $r['json']['version']);
+		}
+		foreach ([["\xff", 415, 'invalid_encoding'], [str_repeat('x', 20 * 1024 * 1024 + 1), 413, 'too_large']] as [$content, $status, $code]) {
+			[$id, , $path] = Harness::newFile('alice', $content);
+			$r = Harness::open('alice', $id);
+			$this->assertSame($status, $r['status']);
+			$this->assertSame($code, $r['json']['code']);
+			$this->assertArrayNotHasKey('content', $r['json']);
+			$conflict = Harness::save('alice', $id, 'draft', 'stale', $path);
+			$this->assertSame($status, $conflict['status']);
+			$this->assertArrayNotHasKey('current', $conflict['json']);
+		}
+	}
+
+	public function testInvalidParametersAndDirectoriesAreRejected(): void {
+		[$id, , $path] = Harness::newFile('alice');
+		foreach (['?expectedUser[]=alice', '?path[]=bad', '?path=../' . basename($path)] as $query) {
+			$this->assertSame(400, Harness::http('GET', Harness::gonqPath($id) . $query, 'alice')['status']);
+		}
+		$this->assertSame(400, Harness::open('alice', 0)['status']);
+		$this->assertSame(400, Harness::http('PUT', Harness::gonqPath($id), 'alice', ['Content-Type' => 'application/json'],
+			'{"content":[],"expectedVersion":"stale"}')['status']);
+		[$otherId, $otherEtag, $otherPath] = Harness::newFile('alice');
+		$override = Harness::http('PUT', Harness::gonqPath($id), 'alice', ['Content-Type' => 'application/json'],
+			json_encode(['fileId' => $otherId, 'content' => 'wrong file', 'expectedVersion' => $otherEtag], JSON_THROW_ON_ERROR));
+		$this->assertSame(400, $override['status']);
+		$this->assertSame($otherEtag, Harness::davProps('alice', $otherPath)['etag']);
+		$dir = '/directory.md';
+		$this->assertSame(201, Harness::http('MKCOL', Harness::davPath('alice', $dir), 'alice')['status']);
+		$this->assertSame(404, Harness::open('alice', Harness::davProps('alice', $dir)['fileId'])['status']);
+	}
+
+	public function testReadFromApplicableExternalStorage(): void {
+		Harness::occ(['app:enable', 'files_external']);
+		$local = dirname(Harness::env('NEXTCLOUD_ROOT')) . '/external';
+		mkdir($local);
+		$content = "# mounted\r\n";
+		file_put_contents($local . '/notes.md', $content);
+		Harness::occ(['files_external:create', '/External', 'local', 'null::null', '-c', 'datadir=' . $local, '--applicable-user=alice']);
+
+		$path = '/External/notes.md';
+		$props = Harness::davProps('alice', $path);
+		$open = Harness::open('alice', $props['fileId']);
+		$this->assertSame(200, $open['status'], $open['body']);
+		$this->assertSame($props['fileId'], $open['json']['fileId']);
+		$this->assertSame($path, $open['json']['path']);
+		$this->assertSame('notes.md', $open['json']['name']);
+		$this->assertSame($content, $open['json']['content']);
+		$this->assertSame($props['etag'], $open['json']['version']);
+		$this->assertTrue($open['json']['permissions']['read']);
+		$this->assertTrue($open['json']['permissions']['update']);
+		$this->assertSame(404, Harness::open('bob', $props['fileId'])['status']);
+
+		rename($local, $local . '-offline');
+		$offline = Harness::open('alice', $props['fileId']);
+		$this->assertContains($offline['status'], [404, 503], $offline['body']);
+		$this->assertArrayNotHasKey('content', $offline['json']);
 	}
 
 	public function testNonMarkdownFileIsRejected(): void {
@@ -235,12 +304,45 @@ class GonqServerTest extends TestCase {
 		$open = Harness::open('bob', $id);
 		$this->assertSame(200, $open['status'], $open['body']);
 		$this->assertTrue($open['json']['permissions']['update']);
+		$this->assertSame('bob', $open['json']['userId']);
+		$this->assertSame($id, $open['json']['fileId']);
+		$this->assertSame(basename($open['json']['path']), $open['json']['name']);
+		$this->assertSame(Harness::davGet('alice', $path), $open['json']['content']);
+		$this->assertSame(Harness::davProps('bob', $open['json']['path'])['etag'], $open['json']['version']);
+		$url = Harness::gonqPath($id);
+		$this->assertSame($open['json'], Harness::http('GET', $url . '?expectedUser=bob', 'bob')['json']);
+		$mismatch = ['code' => 'account_changed', 'message' => 'You are now signed in as a different user', 'userId' => 'bob'];
+		$read = Harness::http('GET', $url . '?expectedUser=alice', 'bob');
+		$this->assertSame(409, $read['status']);
+		$this->assertSame($mismatch, $read['json']);
+
+		$headers = ['Content-Type' => 'application/json'];
+		foreach ([$open['json']['version'], 'stale'] as $version) {
+			$body = ['content' => 'do not write', 'expectedVersion' => $version, 'path' => $open['json']['path'], 'expectedUser' => 'alice'];
+			$save = Harness::http('PUT', $url, 'bob', $headers, json_encode($body, JSON_THROW_ON_ERROR));
+			$this->assertSame(409, $save['status']);
+			$this->assertSame($mismatch, $save['json']);
+		}
+		$this->assertSame($open['json']['content'], Harness::davGet('alice', $path));
+		$this->assertSame($open['json']['version'], Harness::davProps('alice', $path)['etag']);
+
 		$this->assertSame(200, Harness::save('bob', $id, "# bob v1\n", $open['json']['version'], $open['json']['path'])['status']);
+
+		$matched = Harness::http('PUT', $url, 'bob', $headers, json_encode([
+			'content' => "# bob v1\n",
+			'expectedVersion' => Harness::davProps('alice', $path)['etag'],
+			'path' => $open['json']['path'],
+			'expectedUser' => 'bob',
+		], JSON_THROW_ON_ERROR));
+		$this->assertSame(200, $matched['status'], $matched['body']);
 
 		$upd = Harness::http('PUT', "/ocs/v2.php/apps/files_sharing/api/v1/shares/$shareId?format=json", 'alice', ['Content-Type' => 'application/x-www-form-urlencoded'], http_build_query(['permissions' => 1]));
 		$this->assertSame(200, $upd['status'], $upd['body']);
 		$re = Harness::open('bob', $id);
+		$this->assertSame(200, $re['status'], $re['body']);
+		$this->assertTrue($re['json']['permissions']['read']);
 		$this->assertFalse($re['json']['permissions']['update']);
+		$this->assertSame(Harness::davProps('bob', $re['json']['path'])['etag'], $re['json']['version']);
 		$denied = Harness::save('bob', $id, "# bob v2\n", $re['json']['version'], $re['json']['path']);
 		$this->assertSame(403, $denied['status']);
 		$this->assertSame("# bob v1\n", Harness::davGet('alice', $path));

@@ -18,6 +18,9 @@ class DocumentException extends \RuntimeException {
 	public const LOCKED = 'locked';
 	public const BAD_REQUEST = 'bad_request';
 	public const UNSUPPORTED = 'unsupported_type';
+	public const ACCOUNT_CHANGED = 'account_changed';
+	public const INVALID_ENCODING = 'invalid_encoding';
+	public const UNAVAILABLE = 'storage_unavailable';
 	public const TOO_LARGE = 'too_large';
 
 	/** @param array<string,mixed> $details */
