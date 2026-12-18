@@ -27,6 +27,9 @@ describe('host sources stay native-free', () => {
     it(path.relative(root, file), () => {
       const src = readFileSync(file, 'utf8');
       for (const re of FORBIDDEN) expect(src, `${re}`).not.toMatch(re);
+      if (!path.relative(root, file).startsWith(`host${path.sep}`)) {
+        expect(src).not.toMatch(/import (?!type\b)[^;]*?from ['"][.\/]+api['"]/);
+      }
     });
   }
 });

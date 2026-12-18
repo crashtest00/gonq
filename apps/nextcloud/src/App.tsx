@@ -1,41 +1,30 @@
 /**
  * The Nextcloud page: a header with the file name, an explicit Save button and its state, banners for draft recovery, read-only access,
  * the other-tab guard and every save failure (with its choices), and the shared MarkdownEditor on the text. Controls are never hidden:
- * Save stays visible and says why it is disabled. An Outline toggle lists the headings (shared outlineOf) and jumps the editor to one. Exports App({api, userId, fileId}).
+ * Save stays visible and says why it is disabled. An Outline toggle lists the headings (shared outlineOf) and jumps the editor to one. Exports App({host, fileId}).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, type EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import { outlineOf } from '@gonq/editor/model/outline';
-import type { Api } from './api';
+import type { Host } from './host/boundary';
 import { useFileLock } from './tabLock';
 import { useNextcloudTheme } from './theme';
 import { useGonqFile } from './useGonqFile';
 import type { Draft } from './drafts';
 
 interface Props {
-  api: Api;
-  userId: string;
+  host: Host;
   fileId: string | null;
-}
-
-/** Offers `text` as a download so the user can always keep it, whatever state the server is in. */
-export function downloadText(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 const noop = () => {};
 
-export default function App({ api, userId, fileId }: Props) {
+export default function App({ host, fileId }: Props) {
   useNextcloudTheme();
   const editor = useRef<EditorHandle>(null);
-  const lock = useFileLock(fileId);
+  const lock = useFileLock(fileId, host.lifecycle.acquireTabLock);
   const setEditorText = useCallback((t: string) => editor.current?.replaceText(t), []);
-  const doc = useGonqFile({ api, userId, fileId, setEditorText, locked: !lock.held });
+  const doc = useGonqFile({ host, fileId, setEditorText, locked: !lock.held });
   const name = doc.file?.name ?? 'Gonq';
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useMemo(() => (outlineOpen ? outlineOf(doc.text) : []), [outlineOpen, doc.text]);
@@ -46,11 +35,11 @@ export default function App({ api, userId, fileId }: Props) {
     return (
       <main className="nc-page">
         <div className="nc-banner nc-banner-error" role="alert">
-          <p>{doc.phase.error.message}</p>
+          <p>{doc.phase.notice.message}</p>
           {draft && <p>Your unsaved edits from {new Date(draft.savedAt).toLocaleString()} are still stored on this device.</p>}
           <div className="nc-actions">
             <button type="button" className="nc-btn" onClick={doc.reload}>Try again</button>
-            {draft && <button type="button" className="nc-btn" onClick={() => downloadText('gonq-draft.md', draft.text)}>Download my draft</button>}
+            {draft && <button type="button" className="nc-btn" onClick={() => host.lifecycle.downloadText('gonq-draft.md', draft.text)}>Download my draft</button>}
           </div>
         </div>
       </main>
@@ -59,7 +48,7 @@ export default function App({ api, userId, fileId }: Props) {
 
   const readOnlyReason = !lock.held
     ? 'This file is open for editing in another browser tab, so Save is disabled here.'
-    : !doc.canWrite
+    : !doc.canWrite && !doc.identityBlocked
       ? 'Read-only: you do not have permission to change this file, so Save is disabled.'
       : null;
   const saveDisabled = !doc.canWrite || !doc.dirty || doc.saving;
@@ -72,7 +61,7 @@ export default function App({ api, userId, fileId }: Props) {
           {doc.saving ? 'Saving…' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
         </span>
         <button type="button" className="nc-btn" aria-pressed={outlineOpen} onClick={() => setOutlineOpen((o) => !o)}>Outline</button>
-        <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.text)}>Download copy</button>
+        <button type="button" className="nc-btn" onClick={() => host.lifecycle.downloadText(name, doc.text)}>Download copy</button>
         <button type="button" className="nc-btn nc-btn-primary" disabled={saveDisabled} onClick={() => void doc.save()}>Save</button>
       </header>
 
@@ -88,7 +77,7 @@ export default function App({ api, userId, fileId }: Props) {
           <p>This browser would not store a local draft, so unsaved edits are not backed up. Save or download your copy soon.</p>
         </div>
       )}
-      {doc.notice && <NoticeBanner doc={doc} name={name} />}
+      {doc.notice && <NoticeBanner doc={doc} name={name} downloadText={host.lifecycle.downloadText} />}
 
       <div className="nc-body">
       {outlineOpen && (
@@ -106,6 +95,7 @@ export default function App({ api, userId, fileId }: Props) {
           text={doc.initialText}
           raw={false}
           readOnly={!doc.canWrite}
+          resolveImage={host.images.resolve}
           docPath={doc.file?.path ?? null}
           onChange={(_id, change) => doc.onChange(change.text)}
           onSelection={noop}
@@ -132,7 +122,7 @@ function DraftBanner({ draft, onRestore, onDiscard }: { draft: Draft; onRestore(
   );
 }
 
-function NoticeBanner({ doc, name }: { doc: ReturnType<typeof useGonqFile>; name: string }) {
+function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useGonqFile>; name: string; downloadText: Host['lifecycle']['downloadText'] }) {
   const n = doc.notice!;
   const keep = <p>Nothing was lost: your text is still in the editor and kept as a draft on this device.</p>;
   const download = (
@@ -161,11 +151,11 @@ function NoticeBanner({ doc, name }: { doc: ReturnType<typeof useGonqFile>; name
   };
   return (
     <div className="nc-banner nc-banner-error" role="alert">
-      <p>{text[n.kind]} {n.message}</p>
+      <p>{text[n.kind]}{n.kind !== 'identity' && ` ${n.message}`}</p>
       {keep}
       <div className="nc-actions">
         {download}
-        <button type="button" className="nc-btn" onClick={doc.dismissNotice}>Dismiss</button>
+        {n.kind !== 'identity' && <button type="button" className="nc-btn" onClick={doc.dismissNotice}>Dismiss</button>}
       </div>
     </div>
   );

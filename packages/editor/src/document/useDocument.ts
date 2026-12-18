@@ -4,7 +4,7 @@
  * `saved` records a write; `reloaded` records a re-read from the source (new text as a clean tab, refreshed stat / sha).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { OpenedDocument } from '../platform/files';
+import type { OpenedDocument } from './fileAccess';
 import type { GithubDocument } from '../platform/github';
 import type { RemoteStat } from '../platform/remote';
 import type { LocalStat } from '../platform/local';

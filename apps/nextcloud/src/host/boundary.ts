@@ -5,7 +5,8 @@
  * (host.errors.noticeFor -> the page's error banner). `createHost` assembles them; main.tsx and tests build the page from a `Host`.
  * Documented in docs/nextcloud-host-boundary.md.
  */
-import type { Api } from '../api';
+import { ApiError, createApi, readConfig, type Api, type RemoteFile } from '../api';
+import type { FileAccess } from '@gonq/editor/document/fileAccess';
 import { acquireFileLock } from '../tabLock';
 import { clearDrafts, loadDrafts, saveDraft, type Draft } from '../drafts';
 import { loadImage } from '../platform/images';
@@ -13,7 +14,7 @@ import { noticeFor, type Notice } from './errors';
 import { sameUser } from './identity';
 
 /** File access over the backend: an opened file carries `version` and `path`; save sends both back with `expectedUser`. */
-export type HostFileAccess = Pick<Api, 'read' | 'save'>;
+export type HostFileAccess = FileAccess<'versioned', RemoteFile>;
 
 export interface HostImages {
   /** A URL an <img> can show for `src`, or a rejection whose message the editor shows. Only http(s), data and blob resolve until NC-07..NC-09. */
@@ -30,6 +31,8 @@ export interface HostIdentity {
 export interface HostLifecycle {
   /** Takes the one-tab-per-file lock; true when this tab owns it. */
   acquireTabLock(fileId: string): Promise<boolean>;
+  onPageHidden(flush: () => void): () => void;
+  downloadText(name: string, text: string): void;
   drafts: {
     load(fileId: string): Draft[];
     save(draft: Draft): boolean;
@@ -39,6 +42,8 @@ export interface HostLifecycle {
 
 export interface HostErrors {
   /** Turns any thrown value into the banner notice and its effect on saving. */
+  noFileChosen(): Notice;
+  readOnly(): Error;
   noticeFor(e: unknown): { notice: Notice; canWrite?: false; blocked?: true };
 }
 
@@ -50,21 +55,89 @@ export interface Host {
   errors: HostErrors;
 }
 
-/** The production host: the file API, the Nextcloud image adapter, and the browser's Web Lock and localStorage. */
-export function createHost(api: Api): Host {
+/** Offers `text` as a download so the user can always keep it, whatever state the server is in. */
+function downloadText(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** Read the page configuration once and keep a live view of the page user for writes. */
+export function createPageHost(root: HTMLElement) {
+  const config = readConfig(root);
+  const currentUser = () => {
+    const oc = (window as Window & { OC?: { currentUser?: string } }).OC;
+    const pageUser = root.dataset.userId;
+    return !sameUser(config.userId, pageUser) ? pageUser : oc?.currentUser ?? pageUser;
+  };
+  return { fileId: config.fileId, host: createHost(createApi(config), currentUser) };
+}
+
+/** Assemble the Nextcloud services for one page and opened identity. */
+export function createHost(api: Api, currentUser: () => unknown = () => api.openedUser): Host {
   const user = api.openedUser;
+  const identity: HostIdentity = { openedUser: user, matches: (current) => sameUser(user, current) };
+  let identityChanged = false;
+  const assertIdentity = (current: unknown) => {
+    if (!identity.matches(current)) identityChanged = true;
+    if (identityChanged) throw new ApiError('identity-changed', 'You are now signed in as a different user.');
+  };
+  const checkFailure = (error: unknown): never => {
+    if (error instanceof ApiError && error.kind === 'identity-changed') identityChanged = true;
+    throw error;
+  };
+  const locks = new Map<string, Promise<boolean>>();
   return {
-    files: { read: () => api.read(), save: (c, v) => api.save(c, v) },
-    images: { resolve: loadImage },
-    identity: { openedUser: user, matches: (current) => sameUser(user, current) },
-    lifecycle: {
-      acquireTabLock: (fileId) => acquireFileLock(fileId),
-      drafts: {
-        load: (fileId) => loadDrafts(user, fileId),
-        save: (draft) => saveDraft(user, draft),
-        clear: (fileId, baseVersion) => clearDrafts(user, fileId, baseVersion),
+    files: {
+      read: async () => {
+        assertIdentity(currentUser());
+        const file = await api.read().catch(checkFailure);
+        assertIdentity(file.userId);
+        return file;
+      },
+      save: async (content, version) => {
+        assertIdentity(currentUser());
+        return api.save(content, version, identity.openedUser).catch(checkFailure);
       },
     },
-    errors: { noticeFor },
+    images: { resolve: loadImage },
+    identity,
+    lifecycle: {
+      acquireTabLock: (fileId) => {
+        const existing = locks.get(fileId);
+        if (existing) return existing;
+        const pending = acquireFileLock(fileId).then((held) => {
+          if (!held) locks.delete(fileId);
+          return held;
+        });
+        locks.set(fileId, pending);
+        return pending;
+      },
+      onPageHidden: (flush) => {
+        const visibility = () => {
+          if (document.visibilityState !== 'visible') flush();
+        };
+        window.addEventListener('pagehide', flush);
+        document.addEventListener('visibilitychange', visibility);
+        return () => {
+          window.removeEventListener('pagehide', flush);
+          document.removeEventListener('visibilitychange', visibility);
+        };
+      },
+      downloadText,
+      drafts: {
+        load: (fileId) => loadDrafts(identity.openedUser, fileId),
+        save: (draft) => saveDraft(identity.openedUser, draft),
+        clear: (fileId, baseVersion) => clearDrafts(identity.openedUser, fileId, baseVersion),
+      },
+    },
+    errors: {
+      noFileChosen: () => ({ kind: 'gone', message: 'No file was chosen. Use Open in Gonq from the Files app.' }),
+      readOnly: () => new ApiError('permission', 'You have read-only access to this file now.'),
+      noticeFor,
+    },
   };
 }

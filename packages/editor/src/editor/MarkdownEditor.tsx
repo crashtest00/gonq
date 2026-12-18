@@ -1,6 +1,6 @@
 /**
  * The one CodeMirror 6 editor for the document: one EditorView whose state is swapped per tab. Exposes
- * EditorHandle (format, replaceText for Reload as one minimal-diff change, threads, images, TOC, clipboard, scroll) and reports changes,
+ * EditorHandle (format, replaceText for Reload as one minimal-diff change, threads, images, TOC, clipboard, scroll) and accepts a host image resolver. Reports changes,
  * selection and table target to App.tsx; every comment action leaves a caret after the thread's marker (placeCaretAfterMarker), scrolling only when the marker is hidden; shows the marker of `activeThreadKey` as active. A tab reloaded while parked comes back with its new text (the parked state is dropped when its text differs).
  */
 import { redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -105,6 +105,7 @@ interface Props {
   onSelection: (selection: EditorSelection | null, head: number) => void;
   /** Path of the document in the active tab; relative images are read from beside it. */
   docPath: string | null;
+  resolveImage?: (src: string, docPath: string | null) => Promise<string>;
   /** A 💬 / ✅ marker was clicked. */
   onOpenThread: (id: string, ordinal: number) => void;
   /** The focused table cell changed: null when the caret is not in a table. */
@@ -176,7 +177,11 @@ export const MarkdownEditor = forwardRef<EditorHandle, Props>(function MarkdownE
   });
 
   const hostExt = useRef<Extension | null>(null);
-  hostExt.current ??= editorHost.of({ docPath: () => latest.current.docPath, openThread: (id, ordinal) => latest.current.onOpenThread(id, ordinal) });
+  hostExt.current ??= editorHost.of({
+    docPath: () => latest.current.docPath,
+    openThread: (id, ordinal) => latest.current.onOpenThread(id, ordinal),
+    get resolveImage() { return latest.current.resolveImage; },
+  });
   const tableExt = useRef<Extension | null>(null);
   tableExt.current ??= tableTargetListener.of((t) => latest.current.onTable(t));
   const extras = () => [listener.current!, hostExt.current!, tableExt.current!];

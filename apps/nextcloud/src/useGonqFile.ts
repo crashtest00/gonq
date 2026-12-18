@@ -1,26 +1,28 @@
 /**
- * useGonqFile: the state machine behind the Nextcloud page for one file. Loads it through the Api, tracks the base text/version and the
- * editor's text, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
+ * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for text and tracks the base version, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
  * backend error into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
  * Unsaved text is never dropped: any failed save keeps the draft, and taking the server's copy re-offers the replaced text as a draft.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, type Api, type RemoteFile } from './api';
-import { noticeFor, type Notice } from './host/errors';
-import { clearDrafts, loadDrafts, saveDraft, type Draft } from './drafts';
+import { useDocument } from '@gonq/editor/document/useDocument';
+import { normalizeEol } from '@gonq/editor/document/eol';
+import type { Host } from './host/boundary';
+import type { Notice } from './host/errors';
+import type { Draft } from './drafts';
 
 export type { Notice };
 
-export type Phase = { name: 'loading' } | { name: 'ready' } | { name: 'failed'; error: ApiError };
+export type Phase = { name: 'loading' } | { name: 'ready' } | { name: 'failed'; notice: Notice };
 
 export interface GonqFile {
   phase: Phase;
-  file: Pick<RemoteFile, 'fileId' | 'name' | 'path'> | null;
+  file: { fileId: string; name: string; path: string } | null;
   /** The text the editor starts with (the saved text); later changes arrive through `setEditorText`. */
   initialText: string;
   text: string;
   dirty: boolean;
   canWrite: boolean;
+  identityBlocked: boolean;
   saving: boolean;
   savedAt: number | null;
   notice: Notice | null;
@@ -40,8 +42,7 @@ export interface GonqFile {
 }
 
 interface Options {
-  api: Api;
-  userId: string;
+  host: Host;
   fileId: string | null;
   /** Puts text into the mounted editor (EditorHandle.replaceText). */
   setEditorText(text: string): void;
@@ -51,12 +52,18 @@ interface Options {
 
 const DRAFT_DELAY_MS = 300;
 
-export function useGonqFile({ api, userId, fileId, setEditorText, locked }: Options): GonqFile {
+export function useGonqFile({ host, fileId, setEditorText, locked }: Options): GonqFile {
   const [phase, setPhase] = useState<Phase>({ name: 'loading' });
   const [file, setFile] = useState<GonqFile['file']>(null);
   const [initialText, setInitialText] = useState('');
-  const [text, setText] = useState('');
-  const [base, setBase] = useState({ text: '', version: '' });
+  const { files, lifecycle, errors } = host;
+  const { drafts } = lifecycle;
+  const { open, reloaded, saved, peek, peekTabs, edited, activeId, text, dirty } = useDocument();
+  const [version, setVersion] = useState('');
+  const [identityBlocked, setIdentityBlocked] = useState(false);
+  const replaceText = (next: string) => {
+    if (activeId !== null) edited(activeId, { text: normalizeEol(next), canUndo: false, canRedo: false });
+  };
   const [canWrite, setCanWrite] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -66,162 +73,174 @@ export function useGonqFile({ api, userId, fileId, setEditorText, locked }: Opti
   const [orphanDraft, setOrphanDraft] = useState<Draft | null>(null);
   const [attempt, setAttempt] = useState(0);
   const blocked = useRef(false);
-  const live = useRef({ text, base, canWrite, saving, locked, draftOffer });
-  live.current = { text, base, canWrite, saving, locked, draftOffer };
+  const pending = useRef(false);
+  const live = useRef({ activeId, version, canWrite, locked, draftOffer });
+  live.current = { activeId, version, canWrite, locked, draftOffer };
+  const report = useCallback((error: unknown) => {
+    const result = errors.noticeFor(error);
+    setNotice(result.notice);
+    if (result.canWrite === false) setCanWrite(false);
+    if (result.blocked) {
+      blocked.current = true;
+      setIdentityBlocked(true);
+    }
+    return result.notice;
+  }, [errors]);
   const setEditor = useRef(setEditorText);
   setEditor.current = setEditorText;
 
   // Load (and reload).
   useEffect(() => {
     if (!fileId) {
-      setPhase({ name: 'failed', error: new ApiError('not-found', 'No file was chosen. Use Open in Gonq from the Files app.') });
+      setPhase({ name: 'failed', notice: errors.noFileChosen() });
       return;
     }
     let current = true;
     setPhase({ name: 'loading' });
-    api.read().then(
+    files.read().then(
       (f) => {
         if (!current) return;
         setFile({ fileId: f.fileId, name: f.name, path: f.path });
         setInitialText(f.content);
-        setText(f.content);
-        setBase({ text: f.content, version: f.version });
+        const opened = { name: f.name, path: f.path, text: f.content };
+        const id = peekTabs()[0]?.id;
+        if (id === undefined) open(opened);
+        else reloaded(id, opened);
+        setVersion(f.version);
         setCanWrite(f.permissions.update);
         setNotice(null);
-        const drafts = loadDrafts(userId, fileId).filter((d) => d.text !== f.content);
-        setDraftOffer(drafts[0] ?? null);
+        const recovered = drafts.load(fileId).filter((d) => d.text !== f.content);
+        setDraftOffer(recovered[0] ?? null);
         setPhase({ name: 'ready' });
       },
       (e) => {
         if (!current) return;
-        setOrphanDraft(loadDrafts(userId, fileId)[0] ?? null);
-        setPhase({ name: 'failed', error: e instanceof ApiError ? e : new ApiError('server', String(e)) });
+        setOrphanDraft(drafts.load(fileId)[0] ?? null);
+        setPhase({ name: 'failed', notice: report(e) });
       },
     );
     return () => {
       current = false;
     };
-  }, [api, userId, fileId, attempt]);
+  }, [files, errors, drafts, fileId, attempt, open, reloaded, peekTabs, report]);
 
   // Persist the unsaved text (debounced) and flush when the page is hidden or closed; remove the draft when the text matches the file.
   const persist = useCallback(() => {
     if (!fileId) return;
-    const { text: t, base: b, draftOffer: offered } = live.current;
-    // Text back at the saved text clears its draft, but not the one still on offer under the same version.
-    if (t === b.text) return offered?.baseVersion === b.version ? undefined : clearDrafts(userId, fileId, b.version);
-    setDraftStoreFailed(!saveDraft(userId, { fileId, baseVersion: b.version, text: t, savedAt: Date.now() }));
-  }, [userId, fileId]);
-  useEffect(() => {
-    if (phase.name !== 'ready') return;
-    const t = setTimeout(persist, DRAFT_DELAY_MS);
-    return () => clearTimeout(t);
-  }, [text, base, phase.name, persist]);
-  useEffect(() => {
-    const flush = () => document.visibilityState !== 'visible' && phase.name === 'ready' && persist();
-    window.addEventListener('pagehide', persist);
-    document.addEventListener('visibilitychange', flush);
-    return () => {
-      window.removeEventListener('pagehide', persist);
-      document.removeEventListener('visibilitychange', flush);
-    };
-  }, [persist, phase.name]);
-
-  const write = useCallback(
-    async (expected: string) => {
-      const sent = live.current.text;
-      setSaving(true);
-      persist(); // the draft is on disk before the request, so a crash mid-save loses nothing
-      try {
-        const { version } = await api.save(sent, expected);
-        setBase({ text: sent, version });
-        setSavedAt(Date.now());
-        setNotice(null);
-        if (fileId) clearDrafts(userId, fileId);
-      } catch (e) {
-        const n = noticeFor(e);
-        setNotice(n.notice);
-        if (n.canWrite === false) setCanWrite(false);
-        if (n.blocked) blocked.current = true;
-      } finally {
-        setSaving(false);
-      }
-    },
-    [api, fileId, userId, persist],
-  );
-
-  const save = useCallback(async () => {
-    const l = live.current;
-    if (!l.canWrite || l.saving || l.locked || blocked.current || l.text === l.base.text) return;
-    await write(l.base.version);
-  }, [write]);
-
-  const overwrite = useCallback(async () => {
-    if (live.current.saving || blocked.current) return;
-    setSaving(true);
-    try {
-      const latest = await api.read();
-      if (!latest.permissions.update) throw new ApiError('permission', 'You have read-only access to this file now.');
-      setBase((b) => ({ ...b, version: latest.version }));
-      live.current.base = { ...live.current.base, version: latest.version };
-    } catch (e) {
-      const n = noticeFor(e);
-      setNotice(n.notice);
-      if (n.canWrite === false) setCanWrite(false);
-      if (n.blocked) blocked.current = true;
-      setSaving(false);
+    const { activeId: id, version: baseVersion, draftOffer: offered } = live.current;
+    const tab = id === null ? null : peek(id);
+    if (!tab) return;
+    if (!tab.dirty) {
+      if (offered?.baseVersion !== baseVersion) drafts.clear(fileId, baseVersion);
       return;
     }
-    setSaving(false);
-    await write(live.current.base.version);
-  }, [api, write]);
+    setDraftStoreFailed(!drafts.save({ fileId, baseVersion, text: tab.text, savedAt: Date.now() }));
+  }, [drafts, fileId, peek]);
+  useEffect(() => {
+    if (phase.name !== 'ready') return;
+    const timer = setTimeout(persist, DRAFT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [text, version, phase.name, persist]);
+  useEffect(() => {
+    if (phase.name === 'ready') return lifecycle.onPageHidden(persist);
+  }, [lifecycle, persist, phase.name]);
 
-  const takeServerCopy = useCallback(async () => {
+  const write = async (overwrite: boolean) => {
+    const { activeId: id, canWrite: writable, locked: otherTab } = live.current;
+    const tab = id === null ? null : peek(id);
+    if (id === null || !tab?.dirty || !writable || otherTab || blocked.current || pending.current) return;
+    pending.current = true;
+    setSaving(true);
     try {
-      const latest = await api.read();
-      const mine = live.current.text;
-      if (fileId && mine !== latest.content) saveDraft(userId, { fileId, baseVersion: latest.version, text: mine, savedAt: Date.now() });
-      if (fileId) clearDrafts(userId, fileId, live.current.base.version);
-      setBase({ text: latest.content, version: latest.version });
-      setText(latest.content);
-      setCanWrite(latest.permissions.update);
-      setEditor.current(latest.content);
+      let expected = live.current.version;
+      if (overwrite) {
+        const latest = await files.read();
+        if (!latest.permissions.update) throw errors.readOnly();
+        expected = latest.version;
+      }
+      const snapshot = peek(id);
+      if (!snapshot?.dirty || live.current.locked) return;
+      persist();
+      const result = await files.save(snapshot.text, expected);
+      saved(id, snapshot.meta, snapshot.text);
+      setVersion(result.version);
+      setSavedAt(Date.now());
       setNotice(null);
-      setDraftOffer(fileId ? (loadDrafts(userId, fileId)[0] ?? null) : null);
-    } catch (e) {
-      const n = noticeFor(e);
-      setNotice(n.notice);
-      if (n.canWrite === false) setCanWrite(false);
-      if (n.blocked) blocked.current = true;
+      if (fileId) {
+        drafts.clear(fileId);
+        const remaining = peek(id);
+        if (remaining?.dirty) {
+          setDraftStoreFailed(!drafts.save({
+            fileId,
+            baseVersion: result.version,
+            text: remaining.text,
+            savedAt: Date.now(),
+          }));
+        }
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      pending.current = false;
+      setSaving(false);
     }
-  }, [api, fileId, userId]);
+  };
+
+  const takeServerCopy = async () => {
+    if (activeId === null || pending.current || blocked.current) return;
+    pending.current = true;
+    setSaving(true);
+    try {
+      const latest = await files.read();
+      const mine = peek(activeId)?.text;
+      if (fileId) {
+        if (live.current.version !== latest.version) drafts.clear(fileId, live.current.version);
+        if (mine !== undefined && mine !== latest.content) {
+          drafts.save({ fileId, baseVersion: latest.version, text: mine, savedAt: Date.now() });
+        }
+      }
+      reloaded(activeId, { name: latest.name, path: latest.path, text: latest.content });
+      setVersion(latest.version);
+      setCanWrite(latest.permissions.update);
+      setEditor.current(normalizeEol(latest.content));
+      setNotice(null);
+      setDraftOffer(fileId ? (drafts.load(fileId)[0] ?? null) : null);
+    } catch (error) {
+      report(error);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
 
   return {
     phase,
     file,
     initialText,
     text,
-    dirty: text !== base.text,
-    canWrite: canWrite && !locked,
+    dirty,
+    canWrite: canWrite && !locked && !identityBlocked,
+    identityBlocked,
     saving,
     savedAt,
     notice,
     draftOffer,
     draftStoreFailed,
     orphanDraft,
-    onChange: setText,
-    save,
-    overwrite,
+    onChange: replaceText,
+    save: () => write(false),
+    overwrite: () => write(true),
     takeServerCopy,
     dismissNotice: () => setNotice(null),
     restoreDraft: () => {
       if (!draftOffer) return;
-      if (fileId) clearDrafts(userId, fileId, draftOffer.baseVersion); // rewritten under the current version by the next persist
+      if (fileId) drafts.clear(fileId, draftOffer.baseVersion); // rewritten under the current version by the next persist
       setEditor.current(draftOffer.text);
-      setText(draftOffer.text);
+      replaceText(draftOffer.text);
       setDraftOffer(null);
     },
     discardDraft: () => {
-      if (fileId && draftOffer) clearDrafts(userId, fileId, draftOffer.baseVersion);
+      if (fileId && draftOffer) drafts.clear(fileId, draftOffer.baseVersion);
       setDraftOffer(null);
     },
     reload: () => setAttempt((n) => n + 1),

@@ -92,11 +92,12 @@ export interface Api {
   readonly openedUser: string;
   read(): Promise<RemoteFile>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
-  save(content: string, expectedVersion: string): Promise<{ version: string }>;
+  save(content: string, expectedVersion: string, expectedUser?: string): Promise<{ version: string }>;
 }
 
 export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
   const url = cfg.fileUrl ?? `${cfg.apiBase}/files/${encodeURIComponent(cfg.fileId ?? '')}`;
+  const openedUser = cfg.userId;
   /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
   let openedPath: string | null = null;
   async function call<T>(init: RequestInit): Promise<T> {
@@ -118,21 +119,21 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     }
     if (!res.ok) {
       const b = (body ?? {}) as ErrorBody;
-      assertSameUser(cfg.userId, b.userId);
+      assertSameUser(openedUser, b.userId);
       const kind = kindOf(res.status, b);
       throw new ApiError(kind, b.message || MESSAGES[kind], b.current?.version);
     }
     return body as T;
   }
   return {
-    openedUser: cfg.userId,
+    openedUser,
     read: async () => {
       const f = await call<RemoteFile>({ method: 'GET' });
-      assertSameUser(cfg.userId, f.userId);
+      assertSameUser(openedUser, f.userId);
       openedPath = f.path;
       return f;
     },
-    save: (content, expectedVersion) =>
-      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: cfg.userId }) }),
+    save: (content, expectedVersion, expectedUser = openedUser) =>
+      call<{ version: string }>({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser }) }),
   };
 }

@@ -4,10 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { docText, settleEditors, type as typeInEditor } from '@gonq/editor/testing/editor';
 import App from './App';
-import { ApiError, type Api, type RemoteFile } from './api';
+import { createHost } from './host/boundary';
+import { ApiError, createApi, type Api, type RemoteFile } from './api';
 import { loadDrafts, saveDraft } from './drafts';
-
-vi.mock('./tabLock', () => ({ useFileLock: () => ({ held: !(globalThis as { __otherTab?: boolean }).__otherTab, retry: () => {} }) }));
 
 const file = (over: Partial<RemoteFile> = {}): RemoteFile => ({
   fileId: '42', name: 'notes.md', path: '/Notes/notes.md', content: '# Title\n', version: 'v1', permissions: { read: true, update: true }, ...over,
@@ -18,9 +17,9 @@ function fakeApi(initial: RemoteFile = file()) {
   return api satisfies Api;
 }
 
-async function open(api: Api, userId = 'ann') {
+async function open(api: Api, host = createHost(api)) {
   const user = userEvent.setup();
-  render(<App api={api} userId={userId} fileId="42" />);
+  render(<App host={host} fileId="42" />);
   await screen.findByTestId('editor');
   settleEditors();
   return user;
@@ -44,7 +43,7 @@ describe('Nextcloud page', () => {
     expect(api.save).not.toHaveBeenCalled();
     await waitFor(() => expect(loadDrafts('ann', '42')).toHaveLength(1));
     await user.click(saveBtn());
-    await waitFor(() => expect(api.save).toHaveBeenCalledWith('more # Title\n', 'v1'));
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith('more # Title\n', 'v1', 'ann'));
     await screen.findByText('Saved');
     expect(loadDrafts('ann', '42')).toEqual([]);
   });
@@ -96,7 +95,7 @@ describe('Nextcloud page', () => {
     expect(screen.getByRole('button', { name: /Load the server's version/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download my text' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Overwrite with my version' }));
-    await waitFor(() => expect(api.save).toHaveBeenLastCalledWith('mine # Title\n', 'v7'));
+    await waitFor(() => expect(api.save).toHaveBeenLastCalledWith('mine # Title\n', 'v7', 'ann'));
     expect(docText()).toBe('mine # Title\n');
   });
 
@@ -151,23 +150,67 @@ describe('Nextcloud page', () => {
     expect(saveBtn()).toBeDisabled();
   });
 
+  it('refuses a save before sending it when the page user switches', async () => {
+    const api = fakeApi();
+    let currentUser = 'ann';
+    const user = await open(api, createHost(api, () => currentUser));
+    typeInEditor('mine ');
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    currentUser = 'bo';
+    await user.click(saveBtn());
+    await screen.findByText(/signed in as a different Nextcloud user/);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(saveBtn()).toBeDisabled();
+    expect(loadDrafts('ann', '42')[0]?.text).toBe('mine # Title\n');
+    expect(loadDrafts('bo', '42')).toEqual([]);
+  });
+
+  it('rejects a file read for another user before mounting the editor', async () => {
+    render(<App host={createHost(fakeApi(file({ userId: 'bo' })))} fileId="42" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/different user/);
+    expect(screen.queryByTestId('editor')).toBeNull();
+  });
+
+  it('blocks retries when a save error identifies a different user', async () => {
+    const fetchFile = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? Response.json({ code: 'conflict', userId: 'bo' }, { status: 409 })
+        : Response.json(file()),
+    );
+    const api = createApi({ apiBase: '/api', fileId: '42', fileUrl: null, userId: 'ann', requestToken: 'token' }, fetchFile as typeof fetch);
+    const user = await open(api);
+    typeInEditor('mine ');
+    await waitFor(() => expect(saveBtn()).toBeEnabled());
+    await user.click(saveBtn());
+    await screen.findByText(/signed in as a different Nextcloud user/);
+    expect(saveBtn()).toBeDisabled();
+    expect(JSON.parse(String(fetchFile.mock.calls[1][1]?.body))).toMatchObject({ expectedUser: 'ann' });
+  });
+
+  it('resolves document images through the supplied Host', async () => {
+    const api = fakeApi(file({ content: '![example](test.png)\n' }));
+    const host = createHost(api);
+    const resolve = vi.spyOn(host.images, 'resolve').mockResolvedValue('https://example.com/resolved.png');
+    await open(api, host);
+    expect(await screen.findByRole('img', { name: 'example' })).toHaveAttribute('src', 'https://example.com/resolved.png');
+    expect(resolve).toHaveBeenCalledWith('test.png', '/Notes/notes.md');
+  });
+
   it('reports a file that cannot be opened and still offers the stored draft', async () => {
     saveDraft('ann', { fileId: '42', baseVersion: 'v1', text: 'kept', savedAt: Date.now() });
     const api = fakeApi();
     api.read.mockRejectedValueOnce(new ApiError('not-found', 'The file was moved or deleted.'));
-    render(<App api={api} userId="ann" fileId="42" />);
+    render(<App host={createHost(api)} fileId="42" />);
     expect(await screen.findByText('The file was moved or deleted.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download my draft' })).toBeInTheDocument();
   });
 
   it('refuses Save in a second tab on the same file', async () => {
-    (globalThis as { __otherTab?: boolean }).__otherTab = true;
-    try {
-      await open(fakeApi());
-      expect(saveBtn()).toBeDisabled();
-      expect(screen.getByText(/open for editing in another browser tab/)).toBeInTheDocument();
-    } finally {
-      delete (globalThis as { __otherTab?: boolean }).__otherTab;
-    }
+    const api = fakeApi();
+    const host = createHost(api);
+    host.lifecycle.acquireTabLock = async () => false;
+    await open(api, host);
+    expect(saveBtn()).toBeDisabled();
+    expect(screen.getByText(/open for editing in another browser tab/)).toBeInTheDocument();
   });
 });
