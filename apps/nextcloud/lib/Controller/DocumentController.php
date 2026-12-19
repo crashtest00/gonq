@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 /**
  * Authenticated JSON API of Gonq: GET /apps/gonq/api/v1/files/{fileId} (open) and PUT the same URL (explicit save).
- * Both routes compare the expected account with the authenticated UID before calling the document service.
+ * All routes compare the expected account with the authenticated UID before calling the document service.
+ * The image route serves a bounded raster attachment for an account-bound document.
  * Errors are `{code, message, ...details}` with the status from DocumentException; a version conflict carries `current`
  * (content, version, permissions) so the client keeps its draft and can merge.
  */
@@ -15,7 +16,9 @@ use OCA\Gonq\Service\DocumentException;
 use OCA\Gonq\Service\DocumentService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\DataDownloadResponse;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\AppFramework\Http\Response;
 use OCP\Files\ForbiddenException;
 use OCP\Files\GenericFileException;
 use OCP\Files\InvalidPathException;
@@ -52,7 +55,21 @@ class DocumentController extends Controller {
 		});
 	}
 
-	private function run(mixed $expectedUser, mixed $fileId, mixed $path, callable $op): JSONResponse {
+	#[NoAdminRequired]
+	public function image(mixed $fileId, mixed $path = null, mixed $expectedUser = null, mixed $src = null): Response {
+		$response = $this->run($expectedUser, $fileId, $path, function (string $uid, int $id) use ($path, $expectedUser, $src) {
+			if ($expectedUser === null || !is_string($path) || trim($path, '/') === '' || !is_string($src)) {
+				throw new DocumentException(400, DocumentException::BAD_REQUEST, 'Expected account, opened path and image source are required');
+			}
+			$image = $this->documents->readImage($uid, $id, $path, $src);
+			return new DataDownloadResponse($image['bytes'], 'image', $image['type']);
+		});
+		$response->addHeader('Cache-Control', 'private, no-store');
+		$response->addHeader('X-Content-Type-Options', 'nosniff');
+		return $response;
+	}
+
+	private function run(mixed $expectedUser, mixed $fileId, mixed $path, callable $op): Response {
 		$user = $this->session->getUser();
 		if ($user === null) {
 			return new JSONResponse(['code' => 'unauthorized', 'message' => 'Not signed in'], 401);
@@ -71,7 +88,8 @@ class DocumentController extends Controller {
 			if ($id === false || ($path !== null && (!is_string($path) || str_contains($path, "\0")))) {
 				throw new DocumentException(400, DocumentException::BAD_REQUEST, 'Invalid file id or path');
 			}
-			return new JSONResponse($op($uid, $id));
+			$result = $op($uid, $id);
+			return $result instanceof Response ? $result : new JSONResponse($result);
 		} catch (DocumentException $e) {
 			$res = new JSONResponse(['code' => $e->errorCode, 'message' => $e->getMessage()] + $e->details, $e->status);
 			if ($e->status === 423) {
