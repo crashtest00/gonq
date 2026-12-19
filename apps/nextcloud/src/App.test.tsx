@@ -121,7 +121,7 @@ describe('Nextcloud page', () => {
     typeInEditor('x');
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     await user.click(saveBtn());
-    await screen.findByText(/Saving failed/);
+    await screen.findByText(/Check your connection/);
     expect(loadDrafts('ann', '42')[0]?.text).toBe('x# Title\n');
     expect(docText()).toBe('x# Title\n');
   });
@@ -168,7 +168,7 @@ describe('Nextcloud page', () => {
     const user = await open(api);
     typeInEditor('x');
     await user.click(saveBtn());
-    await screen.findByText(/Saving failed/);
+    await screen.findByText(/Check your connection/);
     expect(api.read).toHaveBeenCalledTimes(2);
     expect(api.save).toHaveBeenCalledTimes(1);
     await user.click(saveBtn());
@@ -235,6 +235,7 @@ describe('Nextcloud page', () => {
     await waitFor(() => expect(saveBtn()).toBeEnabled());
     await user.click(saveBtn());
     await user.click(await screen.findByRole('button', { name: /Load the server's version/ }));
+    await user.click(screen.getByRole('button', { name: 'Discard current edits' }));
     await waitFor(() => expect(docText()).toBe('server\n'));
     const offer = await screen.findByRole('button', { name: 'Restore draft' });
     expect(loadDrafts('ann', '42')[0]?.text).toBe('mine # Title\n');

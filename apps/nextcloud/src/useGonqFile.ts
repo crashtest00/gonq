@@ -1,5 +1,5 @@
 /**
- * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for editor text and original line endings and tracks the base version, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
+ * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for editor text and original line endings and tracks the base version, saves only on `save()` (with the expected version), writes unsaved edits to the local draft store, guards page exit, and turns each
  * backend error or uncertain save into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
  * Unsaved text is never dropped: any failed save keeps the draft, and taking the server's copy re-offers the replaced text as a draft.
  */
@@ -36,8 +36,10 @@ export interface GonqFile {
   /** Newest draft of the file even when the file itself could not be opened. */
   orphanDraft: Draft | null;
   onChange(text: string): void;
-  save(): Promise<void>;
-  overwrite(): Promise<void>;
+  save(): Promise<boolean>;
+  hasUnsavedChanges(): boolean;
+  discardChanges(): void;
+  overwrite(): Promise<boolean>;
   takeServerCopy(): Promise<void>;
   dismissNotice(): void;
   restoreDraft(): void;
@@ -65,7 +67,9 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
   const { open, reloaded, saved, peek, peekTabs, edited, activeId, text, dirty } = useDocument();
   const [version, setVersion] = useState('');
   const [identityBlocked, setIdentityBlocked] = useState(false);
+  const discarding = useRef(false);
   const replaceText = (next: string) => {
+    discarding.current = false;
     if (activeId !== null) edited(activeId, { text: normalizeEol(next), canUndo: false, canRedo: false });
   };
   const [canWrite, setCanWrite] = useState(false);
@@ -115,7 +119,9 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
         const id = peekTabs()[0]?.id;
         if (id === undefined) open(opened);
         else reloaded(id, opened);
+        discarding.current = false;
         setVersion(f.version);
+        setSavedAt(null);
         setCanWrite(f.permissions.update);
         setNotice(null);
         const recovered = drafts.load(fileId).filter((d) => normalizeEol(d.text) !== editorText);
@@ -135,7 +141,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
 
   // Persist the unsaved text (debounced) and flush when the page is hidden or closed; remove the draft when the text matches the file.
   const persist = useCallback(() => {
-    if (!fileId) return;
+    if (!fileId || discarding.current) return;
     const { activeId: id, version: baseVersion, draftOffer: offered } = live.current;
     const tab = id === null ? null : peek(id);
     if (!tab) return;
@@ -153,6 +159,17 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
   useEffect(() => {
     if (phase.name === 'ready') return lifecycle.onPageHidden(persist);
   }, [lifecycle, persist, phase.name]);
+
+  const hasUnsavedChanges = useCallback(() => {
+    const id = live.current.activeId;
+    return !discarding.current && (pending.current || !!reconcilePending.current || (id !== null && !!peek(id)?.dirty));
+  }, [peek]);
+
+  useEffect(() => {
+    if (phase.name === 'ready' && (dirty || saveUncertain || saving)) {
+      return lifecycle.warnOnLeave(hasUnsavedChanges, persist);
+    }
+  }, [phase.name, dirty, saveUncertain, saving, lifecycle, hasUnsavedChanges, persist]);
 
   const readSameFile = async () => {
     const latest = await files.read();
@@ -182,11 +199,12 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
 
   const write = async (overwrite: boolean) => {
     const { activeId: id, canWrite: writable, locked: otherTab } = live.current;
-    if (id === null || !peek(id)?.dirty || !writable || otherTab || reconcilePending.current) return;
+    if (id === null || !peek(id)?.dirty || !writable || otherTab || reconcilePending.current) return false;
     if (conflict.current && !overwrite) {
       setNotice(conflict.current);
-      return;
+      return false;
     }
+    let confirmed = false;
     await runSaveAction(async () => {
       const baseVersion = live.current.version;
       const before = overwrite ? await readSameFile() : null;
@@ -198,6 +216,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       setSavedAt(null);
 
       const acknowledge = (ackVersion: string) => {
+        confirmed = true;
         conflict.current = null;
         saved(id, snapshot.meta, snapshot.text);
         live.current.version = ackVersion;
@@ -250,6 +269,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       }
       acknowledge(ackVersion);
     });
+    return confirmed && !hasUnsavedChanges();
   };
 
   const takeServerCopy = async () => {
@@ -260,13 +280,17 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       const latest = await readSameFile();
       const mine = peek(activeId)?.text;
       if (fileId) {
-        if (live.current.version !== latest.version) drafts.clear(fileId, live.current.version);
-        if (mine !== undefined && normalizeEol(mine) !== normalizeEol(latest.content)) {
-          drafts.save({ fileId, baseVersion: latest.version, text: mine, savedAt: Date.now() });
+        if (mine !== undefined && mine !== latest.content) {
+          const baseVersion = live.current.version;
+          if (!drafts.save({ fileId, baseVersion, text: mine, savedAt: Date.now() })) {
+            setDraftStoreFailed(true);
+            return;
+          }
         }
       }
       reloaded(activeId, { name: latest.name, path: latest.path, text: latest.content });
       setFile({ fileId: latest.fileId, name: latest.name, path: latest.path });
+      live.current.version = latest.version;
       setVersion(latest.version);
       setCanWrite(latest.permissions.update);
       conflict.current = null;
@@ -289,6 +313,21 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     text,
     fileText: () => activeId === null ? '' : (peek(activeId)?.text ?? ''),
     dirty,
+    hasUnsavedChanges,
+    discardChanges: () => {
+      discarding.current = true;
+      reconcilePending.current = null;
+      setSaveUncertain(false);
+      conflict.current = null;
+      if (fileId) drafts.clear(fileId, live.current.version);
+      const id = live.current.activeId;
+      const tab = id === null ? null : peek(id);
+      if (id !== null && tab && file) {
+        reloaded(id, { name: file.name, path: file.path, text: tab.original });
+        setEditor.current(normalizeEol(tab.original));
+      }
+      setNotice(null);
+    },
     canWrite: canWrite && !locked && !identityBlocked,
     identityBlocked,
     saving,
@@ -308,7 +347,13 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     dismissNotice: () => setNotice(null),
     restoreDraft: () => {
       if (!draftOffer || !canWrite || locked || identityBlocked) return;
-      if (fileId) drafts.clear(fileId, draftOffer.baseVersion); // rewritten under the current version by the next persist
+      if (draftOffer.baseVersion !== version) {
+        const changed = errors.conflict('This draft was edited from an older server version.');
+        conflict.current = errors.noticeFor(changed).notice;
+        setNotice(conflict.current);
+        live.current.version = draftOffer.baseVersion;
+        setVersion(draftOffer.baseVersion);
+      }
       setEditor.current(normalizeEol(draftOffer.text));
       replaceText(draftOffer.text);
       setDraftOffer(null);

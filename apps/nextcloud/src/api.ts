@@ -36,7 +36,7 @@ export interface RemoteFile {
   userId?: string;
 }
 
-export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'locked' | 'server';
+export type ApiErrorKind = 'conflict' | 'permission' | 'not-found' | 'identity-changed' | 'unauthenticated' | 'network' | 'locked' | 'unavailable' | 'server';
 
 export class ApiError extends Error {
   constructor(
@@ -74,6 +74,7 @@ const MESSAGES: Record<ApiErrorKind, string> = {
   unauthenticated: 'You are signed out of Nextcloud.',
   network: 'Could not reach Nextcloud.',
   locked: 'The file is being written by someone else. Try saving again in a moment.',
+  unavailable: 'The Nextcloud server is unavailable.',
   server: 'Nextcloud reported an error.',
 };
 
@@ -89,6 +90,7 @@ function kindOf(status: number, body: ErrorBody): ApiErrorKind {
   if (body.code === 'account_mismatch') return 'identity-changed';
   if (body.code === 'identity_changed') return 'not-found'; // the file was moved or replaced under its id
   if (body.code === 'locked' || status === 423) return 'locked';
+  if (status >= 500) return 'unavailable';
   if (status === 401) return 'unauthenticated';
   if (status === 403) return 'permission';
   if (status === 404 || status === 410) return 'not-found';
@@ -104,21 +106,29 @@ export interface Api {
   save(content: string, expectedVersion: string, expectedUser?: string): Promise<{ version: string }>;
 }
 
-export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => fetch(...a)): Api {
+export function createApi(
+  cfg: HostConfig,
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+  refreshRequestToken?: () => Promise<string>,
+): Api {
   const url = cfg.fileUrl ?? `${cfg.apiBase}/files/${encodeURIComponent(cfg.fileId ?? '')}`;
   const openedUser = cfg.userId;
+  let requestToken = cfg.requestToken;
   /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
   let openedPath: string | null = null;
-  async function call<T>(init: RequestInit, requestUrl = url): Promise<T> {
+  async function call<T>(init: RequestInit, requestUrl = url, mayRefresh = true): Promise<T> {
     let res: Response;
     try {
       res = await fetchImpl(requestUrl, {
         credentials: 'same-origin',
         ...init,
-        headers: { Accept: 'application/json', requesttoken: cfg.requestToken, 'OCS-APIRequest': 'true', ...(init.headers as Record<string, string>) },
+        headers: { Accept: 'application/json', requesttoken: requestToken, 'OCS-APIRequest': 'true', ...(init.headers as Record<string, string>) },
       });
     } catch {
       throw new ApiError('network', MESSAGES.network);
+    }
+    if (res.redirected && /\/login(?:\/|$)/.test(new URL(res.url).pathname)) {
+      throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
     }
     let body: unknown = null;
     try {
@@ -129,6 +139,18 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
     if (!res.ok) {
       const b = (body ?? {}) as ErrorBody;
       assertSameUser(openedUser, b.userId);
+      // Nextcloud rejects a stale session token before invoking the document controller.
+      if (res.status === 412 && b.message === 'CSRF check failed') {
+        if (mayRefresh && refreshRequestToken) {
+          try {
+            requestToken = await refreshRequestToken();
+          } catch {
+            throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
+          }
+          return call<T>(init, requestUrl, false);
+        }
+        throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
+      }
       const kind = kindOf(res.status, b);
       throw new ApiError(kind, b.message || MESSAGES[kind], b.current?.version);
     }
@@ -155,7 +177,7 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
         throw new ApiError('server', 'Nextcloud returned an invalid file response.');
       }
       if (!f.permissions.read) throw new ApiError('permission', MESSAGES.permission);
-      if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', MESSAGES['not-found']);
+      if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', 'The file was renamed or moved. Reopen it from Files at its new location.');
       openedPath = f.path;
       return { ...f, fileId: String(f.fileId) };
     },

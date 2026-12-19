@@ -3,3 +3,7 @@ import { afterEach } from 'vitest';
 import '@gonq/editor/setupTests';
 
 afterEach(() => localStorage.clear());
+
+// JSDOM provides the element without the browser's dialog methods.
+HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+HTMLDialogElement.prototype.close ??= function () { this.open = false; };

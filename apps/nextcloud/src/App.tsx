@@ -1,4 +1,4 @@
-/** Nextcloud document page with Save, draft recovery, editing controls and a shared Markdown outline. */
+/** Nextcloud document page with guarded navigation, Save, draft recovery, editing controls and a shared Markdown outline. */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, type EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import type { TableTarget } from '@gonq/editor/editor/tables';
@@ -18,6 +18,8 @@ interface Props {
   filesUrl?: string;
 }
 
+type PendingChange = { kind: 'leave' | 'reload' | 'replace'; run(): void };
+
 const noop = () => {};
 
 export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' }: Props) {
@@ -34,7 +36,29 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useMemo(() => (outlineOpen ? outlineOf(doc.text) : []), [outlineOpen, doc.text]);
 
-  const filesLink = <a className="nc-btn" href={filesUrl}>Back to Files</a>;
+  const changeDialog = useRef<HTMLDialogElement>(null);
+  const [change, setChange] = useState<PendingChange | null>(null);
+  const requestChange = (next: PendingChange) => {
+    if (doc.saving) return;
+    if (!doc.hasUnsavedChanges()) {
+      next.run();
+      return;
+    }
+    setChange(next);
+    changeDialog.current?.showModal();
+  };
+  const closeChange = () => {
+    changeDialog.current?.close();
+    setChange(null);
+  };
+  const filesLink = (
+    <a className="nc-btn" href={filesUrl} onClick={(event) => {
+      if (doc.phase.name !== 'ready' || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!doc.hasUnsavedChanges()) return;
+      event.preventDefault();
+      requestChange({ kind: 'leave', run: () => window.location.assign(filesUrl) });
+    }}>Back to Files</a>
+  );
 
   if (doc.phase.name === 'loading') return (
     <main className="nc-page">
@@ -71,6 +95,8 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
     <main className="nc-page">
       <header className="nc-bar">
         {filesLink}
+        <button type="button" className="nc-btn" disabled={doc.saving} onClick={() => requestChange({ kind: 'leave', run: () => window.location.assign(filesUrl) })}>Close editor</button>
+        <button type="button" className="nc-btn" disabled={doc.saving} onClick={() => requestChange({ kind: 'reload', run: doc.reload })}>Reload</button>
         <h1 className="nc-title" title={doc.file?.path}>{name}</h1>
         <span className="nc-state" role="status">
           {doc.saving ? 'Saving…' : doc.saveUncertain ? 'Save unconfirmed' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
@@ -94,7 +120,7 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
           draft={draft}
           canRestore={doc.canWrite}
           onDownload={() => host.lifecycle.downloadText(name, draft.text)}
-          onRestore={doc.restoreDraft}
+          onRestore={() => requestChange({ kind: 'replace', run: doc.restoreDraft })}
           onDiscard={doc.discardDraft}
         />
       )}
@@ -103,7 +129,7 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
           <p>This browser would not store a local draft, so unsaved edits are not backed up. Save or download your copy soon.</p>
         </div>
       )}
-      {doc.notice && <NoticeBanner doc={doc} name={name} downloadText={host.lifecycle.downloadText} />}
+      {doc.notice && <NoticeBanner doc={doc} name={name} downloadText={host.lifecycle.downloadText} onTakeServerCopy={() => requestChange({ kind: 'replace', run: () => void doc.takeServerCopy() })} />}
 
       <div className="nc-body">
         {outlineOpen && (
@@ -138,6 +164,30 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
           />
         </div>
       </div>
+      <dialog ref={changeDialog} className="nc-dialog" aria-labelledby="gonq-unsaved-title" onCancel={(event) => { event.preventDefault(); if (!doc.saving) closeChange(); }}>
+        {change && (
+          <>
+            <h2 id="gonq-unsaved-title">Unsaved changes</h2>
+            <p>{change.kind === 'leave' ? 'Save your changes before leaving the editor?' :
+              'Discard the current edits from the editor before replacing this document?'}</p>
+            <div className="nc-actions">
+              {change.kind === 'leave' && (
+                <button type="button" className="nc-btn nc-btn-primary" disabled={saveDisabled} onClick={async () => {
+                  const confirmed = await doc.save();
+                  closeChange();
+                  if (confirmed && !doc.hasUnsavedChanges()) change.run();
+                }}>Save and leave</button>
+              )}
+              <button type="button" className="nc-btn" disabled={doc.saving} onClick={() => {
+                closeChange();
+                if (change.kind !== 'replace') doc.discardChanges();
+                change.run();
+              }}>{change.kind === 'leave' ? 'Discard and leave' : 'Discard current edits'}</button>
+              <button type="button" className="nc-btn" autoFocus disabled={doc.saving} onClick={closeChange}>Cancel</button>
+            </div>
+          </>
+        )}
+      </dialog>
       <dialog ref={commentDialog} className="nc-dialog" aria-labelledby="gonq-comment-title">
         <h2 id="gonq-comment-title">Comment thread</h2>
         {thread?.anchor && <blockquote>{thread.anchor}</blockquote>}
@@ -166,9 +216,9 @@ function DraftBanner({ draft, canRestore, onDownload, onRestore, onDiscard }: { 
   );
 }
 
-function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useGonqFile>; name: string; downloadText: Host['lifecycle']['downloadText'] }) {
+function NoticeBanner({ doc, name, downloadText, onTakeServerCopy }: { doc: ReturnType<typeof useGonqFile>; name: string; downloadText: Host['lifecycle']['downloadText']; onTakeServerCopy(): void }) {
   const n = doc.notice!;
-  const keep = <p>Nothing was lost: your text is still in the editor and kept as a draft on this device.</p>;
+  const keep = <p>Nothing was lost: your text is still in the editor.</p>;
   const download = (
     <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.fileText())}>Download my text</button>
   );
@@ -179,7 +229,7 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
         {keep}
         <div className="nc-actions">
           <button type="button" className="nc-btn" disabled={doc.saving || !doc.canWrite} onClick={() => void doc.overwrite()}>Overwrite with my version</button>
-          <button type="button" className="nc-btn" disabled={doc.saving} onClick={() => void doc.takeServerCopy()}>Load the server's version (keeps my text as a draft)</button>
+          <button type="button" className="nc-btn" disabled={doc.saving} onClick={onTakeServerCopy}>Load the server's version (keeps my text as a draft)</button>
           {download}
           <button type="button" className="nc-btn" onClick={doc.dismissNotice}>Keep editing</button>
         </div>
@@ -189,9 +239,11 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
   const text: Record<typeof n.kind, string> = {
     conflict: 'The save could not be confirmed.',
     permission: 'Your permission to change this file was removed. Save is disabled.',
-    gone: 'This file was moved or deleted, so it cannot be saved here.',
+    gone: 'This file was moved or deleted, so it cannot be saved here. If it was renamed or moved, reopen it from Files at its new location.',
     identity: 'You are now signed in as a different Nextcloud user. Reload to continue as that user.',
     'signed-out': 'You are signed out of Nextcloud. Sign in again in another tab, then try again.',
+    offline: 'Nextcloud could not be reached. Check your connection, then try again.',
+    unavailable: 'The Nextcloud server is unavailable. Try again when it is back online.',
     failed: 'Saving failed.',
   };
   return (

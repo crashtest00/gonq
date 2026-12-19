@@ -91,11 +91,37 @@ describe('createApi', () => {
     [401, {}, 'unauthenticated'],
     [404, { code: 'identity_changed' }, 'not-found'],
     [423, { code: 'locked' }, 'locked'],
-    [500, {}, 'server'],
+    [500, {}, 'unavailable'],
   ])('maps %i %j to %s', async (status, body, kind) => {
     const e = await createApi(cfg, reply(status, body) as unknown as typeof fetch).save('t', 'v1').catch((x) => x);
     expect(e).toBeInstanceOf(ApiError);
     expect(e.kind).toBe(kind);
+  });
+
+  it('recognizes an expired session redirected to login under a Nextcloud subdirectory', async () => {
+    const signIn = new Response('<html>Sign in</html>');
+    Object.defineProperties(signIn, {
+      redirected: { value: true },
+      url: { value: 'https://cloud.example/nextcloud/index.php/login?redirect_url=%2Fapps%2Fgonq' },
+    });
+    const fetchLogin = vi.fn<typeof fetch>().mockResolvedValue(signIn);
+    await expect(createApi(cfg, fetchLogin).save('text', 'v1')).rejects.toMatchObject({ kind: 'unauthenticated' });
+  });
+
+  it('refreshes a stale session token and retries the same conditional save', async () => {
+    const fetchFile = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ message: 'CSRF check failed' }, { status: 412 }))
+      .mockResolvedValueOnce(Response.json({ code: 'conflict', current: { version: 'v9' } }, { status: 409 }));
+    const refresh = vi.fn(async () => 'renewed-token');
+    await expect(createApi(cfg, fetchFile, refresh).save('text', 'v1')).rejects.toMatchObject({
+      kind: 'conflict', currentVersion: 'v9',
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    const original = fetchFile.mock.calls[0][1];
+    const retry = fetchFile.mock.calls[1][1];
+    expect(retry?.headers).toMatchObject({ requesttoken: 'renewed-token' });
+    expect(retry?.body).toBe(original?.body);
+    expect(JSON.parse(String(retry?.body))).toMatchObject({ expectedVersion: 'v1', expectedUser: 'ann' });
   });
 
   it('carries the current version of a conflict and reports network failure', async () => {

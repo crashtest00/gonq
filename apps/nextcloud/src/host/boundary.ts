@@ -5,6 +5,7 @@
  * (host.errors.noticeFor -> the page's error banner). `createHost` assembles them; main.tsx and tests build the page from a `Host`.
  * Documented in docs/nextcloud-host-boundary.md.
  */
+import { fetchRequestToken } from '@nextcloud/auth';
 import { ApiError, createApi, readConfig, type Api, type RemoteFile } from '../api';
 import type { FileAccess } from '@gonq/editor/document/fileAccess';
 import { acquireFileLock } from '../tabLock';
@@ -32,6 +33,7 @@ export interface HostLifecycle {
   /** Takes the one-tab-per-file lock; true when this tab owns it. */
   acquireTabLock(fileId: string): Promise<boolean>;
   onPageHidden(flush: () => void): () => void;
+  warnOnLeave(isDirty: () => boolean, flush: () => void): () => void;
   downloadText(name: string, text: string): void;
   drafts: {
     load(fileId: string): Draft[];
@@ -76,7 +78,7 @@ export function createPageHost(root: HTMLElement) {
     const pageUser = root.dataset.userId;
     return !sameUser(config.userId, pageUser) ? pageUser : oc?.currentUser ?? pageUser;
   };
-  return { fileId: config.fileId, host: createHost(createApi(config), currentUser) };
+  return { fileId: config.fileId, host: createHost(createApi(config, undefined, fetchRequestToken), currentUser) };
 }
 
 /** Assemble the Nextcloud services for one page and opened identity. */
@@ -132,6 +134,16 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
           window.removeEventListener('pagehide', flush);
           document.removeEventListener('visibilitychange', visibility);
         };
+      },
+      warnOnLeave: (isDirty, flush) => {
+        const warn = (event: BeforeUnloadEvent) => {
+          if (!isDirty()) return;
+          flush();
+          event.preventDefault();
+          event.returnValue = true;
+        };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
       },
       downloadText,
       drafts: {
