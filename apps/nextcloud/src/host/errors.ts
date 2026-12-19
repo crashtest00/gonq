@@ -7,7 +7,7 @@ import { ApiError } from '../api';
 
 export type Notice =
   | { kind: 'conflict'; message: string }
-  | { kind: 'permission' | 'gone' | 'identity' | 'signed-out' | 'failed'; message: string };
+  | { kind: 'permission' | 'gone' | 'identity' | 'signed-out' | 'offline' | 'unavailable' | 'failed'; message: string };
 
 export function noticeFor(e: unknown): { notice: Notice; canWrite?: false; blocked?: true; uncertain?: true } {
   const message = e instanceof Error ? e.message : String(e);
@@ -23,8 +23,11 @@ export function noticeFor(e: unknown): { notice: Notice; canWrite?: false; block
       return { notice: { kind: 'identity', message }, canWrite: false, blocked: true };
     case 'unauthenticated':
       return { notice: { kind: 'signed-out', message } };
-    case 'server':
     case 'network':
+      return { notice: { kind: 'offline', message }, uncertain: true };
+    case 'unavailable':
+      return { notice: { kind: 'unavailable', message }, uncertain: true };
+    case 'server':
       return { notice: { kind: 'failed', message }, uncertain: true };
     default:
       return { notice: { kind: 'failed', message } };

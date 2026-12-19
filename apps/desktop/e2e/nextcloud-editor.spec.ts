@@ -18,7 +18,7 @@ async function mockBackend(page: Page, opts: { update?: boolean; saves?: unknown
     const req = route.request();
     if (req.method() === 'PUT') {
       opts.saves?.push(req.postDataJSON());
-      return route.fulfill({ json: { version: 'v2' } });
+      return route.fulfill({ json: { fileId: 42, version: 'v2' } });
     }
     expect(new URL(req.url()).searchParams.get('expectedUser')).toBe('ann');
     return route.fulfill({
@@ -76,7 +76,8 @@ test('a reload offers the unsaved draft back', async ({ page }) => {
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.type('Draft ');
-  await page.waitForTimeout(500); // the draft is written after a short pause
+  await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
   await page.reload();
   await expect(page.getByRole('button', { name: 'Restore draft' })).toBeVisible();
   await page.getByRole('button', { name: 'Restore draft' }).click();
