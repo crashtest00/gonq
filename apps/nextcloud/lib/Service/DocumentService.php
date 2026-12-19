@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * The open and save logic of Gonq, including size-limited UTF-8 snapshots for reads and conflicts.
+ * The document open, save and relative image logic of Gonq, including size-limited UTF-8 snapshots for reads and conflicts.
  *
  * Why not a DAV PUT with If-Match: on Nextcloud 35.0.4 two concurrent PUTs with the same If-Match ETag can both
  * succeed, because Sabre checks the precondition outside the write lock. save() instead validates file identity
@@ -27,6 +27,8 @@ use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 
 class DocumentService {
+	public const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+	private const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 	public const MAX_BYTES = 20 * 1024 * 1024;
 	/** How long save() waits for a competing writer's lock before answering 423 (milliseconds). */
 	public const LOCK_WAIT_MS = 3000;
@@ -53,6 +55,81 @@ class DocumentService {
 			return $this->snapshot($uid, $fileId, $node);
 		} finally {
 			$this->unlockQuietly($node, ILockingProvider::LOCK_SHARED);
+		}
+	}
+
+	/** @return array{bytes:string,type:string} */
+	public function readImage(string $uid, int $fileId, string $path, string $src): array {
+		$target = self::imagePath($src);
+		$document = $this->resolve($uid, $fileId, $path);
+		$document->lock(ILockingProvider::LOCK_SHARED);
+		try {
+			$current = $this->resolve($uid, $fileId, $path);
+			$this->assertMarkdown($current);
+			$this->assertReadable($current);
+			$asset = $current->getParent()->get($target);
+			if (!$asset instanceof File) {
+				throw new DocumentException(404, DocumentException::NOT_FOUND, 'Image file not found');
+			}
+			$this->assertReadable($asset);
+			return $this->readRaster($asset);
+		} finally {
+			$this->unlockQuietly($document, ILockingProvider::LOCK_SHARED);
+		}
+	}
+
+	private static function imagePath(string $src): string {
+		// Decode Markdown URL escapes once, per segment. A decoded slash must never create a new segment.
+		$segments = explode('/', $src);
+		foreach ($segments as &$segment) {
+			$encoded = $segment;
+			$segment = rawurldecode($encoded);
+			if ($segment === '' || $segment === '.' || $segment === '..'
+				|| preg_match('/%(?![0-9a-f]{2})/i', $encoded)
+				|| strpbrk($encoded, '?#') !== false
+				|| strpbrk($segment, "/\\:") !== false
+				|| preg_match('/^[^\x00-\x1f\x7f]+$/uD', $segment) !== 1) {
+				throw new DocumentException(400, DocumentException::BAD_REQUEST, 'Unsafe relative image source');
+			}
+		}
+		return implode('/', $segments);
+	}
+
+	/** @return array{bytes:string,type:string} */
+	private function readRaster(File $asset): array {
+		$type = $asset->getMimeType();
+		if (!in_array($type, self::IMAGE_TYPES, true)) {
+			throw new DocumentException(415, DocumentException::UNSUPPORTED, 'Unsupported image media type');
+		}
+		if ($asset->getSize() > self::MAX_IMAGE_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'Image exceeds the 5 MiB limit');
+		}
+		$stream = $asset->fopen('rb');
+		if ($stream === false) {
+			throw new DocumentException(503, 'storage_unavailable', 'The image could not be opened');
+		}
+		try {
+			$bytes = stream_get_contents($stream, self::MAX_IMAGE_BYTES + 1);
+			$complete = feof($stream);
+		} finally {
+			fclose($stream);
+		}
+		if ($bytes !== false && strlen($bytes) > self::MAX_IMAGE_BYTES) {
+			throw new DocumentException(413, DocumentException::TOO_LARGE, 'Image exceeds the 5 MiB limit');
+		}
+		if ($bytes === false || !$complete) {
+			throw new DocumentException(503, 'storage_unavailable', 'The image could not be read completely');
+		}
+		$info = @getimagesizefromstring($bytes);
+		if ($info === false || $info['mime'] !== $type) {
+			throw new DocumentException(415, DocumentException::UNSUPPORTED, 'Image content does not match its media type');
+		}
+		return ['bytes' => $bytes, 'type' => $type];
+	}
+
+	private function assertReadable(File $node): void {
+		if (!($node->getPermissions() & Constants::PERMISSION_READ)) {
+			throw new DocumentException(403, DocumentException::FORBIDDEN, 'No read permission');
 		}
 	}
 
