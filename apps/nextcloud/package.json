@@ -6,7 +6,7 @@
   "description": "The Gonq Nextcloud host: the browser side of the Nextcloud app. Mounts the shared @gonq/editor editor on one Markdown file read and saved through the app's backend endpoints, with explicit Save, conflict choices and local draft recovery.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/check-bundle.mjs",
+    "build": "tsc --noEmit && vite build && vite build --config vite.files.config.ts && node scripts/check-bundle.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -14,6 +14,10 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/public-sans": "^5.3.0",
     "@gonq/editor": "*",
+    "@nextcloud/auth": "2.6.0",
+    "@nextcloud/files": "4.2.1",
+    "@nextcloud/l10n": "3.5.0",
+    "@nextcloud/router": "3.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

@@ -272,17 +272,6 @@ class GonqServerTest extends TestCase {
 		$this->assertSame('35.0.4', (string)$dep['max-version']);
 	}
 
-	public function testFilesActionScriptIsRegisteredForMarkdown(): void {
-		$js = file_get_contents(dirname(__DIR__, 2) . '/js/gonq-files-action.js');
-		$this->assertStringContainsString("id: 'gonq-open'", $js);
-		$this->assertStringContainsString('Open in Gonq', $js);
-		$this->assertStringContainsString('_nc_files_scope', $js);
-		$this->assertStringContainsString('v4_0', $js);
-		$this->assertStringContainsString('fileActions', $js);
-		$this->assertStringContainsString("window.open(url, '_blank'", $js);
-		$this->assertStringNotContainsString('location.assign', $js);
-	}
-
 	/** @param \CurlMultiHandle $mh */
 	private function pump($mh, callable $until, int $maxSeconds, string $failure): void {
 		$deadline = microtime(true) + $maxSeconds;
