@@ -10,7 +10,7 @@ declare(strict_types=1);
  * (id still resolves, at the path the client opened), the update permission and the expected version AND writes
  * while holding the file's EXCLUSIVE lock from Nextcloud's lock provider, so a concurrent writer (another Gonq
  * save or a DAV upload) either runs fully before us (we answer 409 with the current version) or fully after.
- * Nothing is written on any error path, so the client's draft is never invalidated.
+ * A save acknowledges only a complete storage write. A failed write may leave partial bytes on disk.
  */
 
 namespace OCA\Gonq\Service;
@@ -106,7 +106,9 @@ class DocumentService {
 			$this->validate($uid, $fileId, $path, $expected, $node);
 			$storage = $node->getStorage();
 			$internal = $node->getInternalPath();
-			if ($storage->file_put_contents($internal, $content) === false) {
+			$bytes = strlen($content);
+			$written = $storage->file_put_contents($internal, $content);
+			if ($written !== $bytes && $written !== (float)$bytes) {
 				throw new DocumentException(500, 'write_failed', 'The file could not be written; your draft is unchanged');
 			}
 			$storage->getUpdater()->update($internal);
