@@ -33,7 +33,7 @@ test('cancel keeps edits, browser reload warns, and a confirmed save returns to 
   await expect(editor).toHaveText('Mine Server');
 
   const warningOpened = page.waitForEvent('dialog');
-  const reload = page.reload().catch(() => null);
+  const reload = page.reload({ timeout: 2000 }).catch(() => null);
   const warning = await warningOpened;
   expect(warning.type()).toBe('beforeunload');
   await warning.dismiss();
