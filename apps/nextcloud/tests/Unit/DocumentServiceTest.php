@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Unit tests of DocumentService with mocked Nextcloud file APIs: open, save, stale version, identity change,
- * read-only, locks busy, input limits, and that nothing is written on any error path.
+ * read-only access, locks, input limits, and storage byte-count acknowledgments.
  */
 
 namespace OCA\Gonq\Tests\Unit;
@@ -21,6 +21,7 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Storage\IStorage;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +33,7 @@ class DocumentServiceTest extends TestCase {
 	private string $mime = 'text/markdown';
 	/** @var list<array{string,string}> */
 	private array $writes = [];
+	private int|float|false|null $writeResult = null;
 	private bool $lockBusy = false;
 	private int $events = 0;
 	/** @var MockObject&ILockingProvider */
@@ -54,7 +56,7 @@ class DocumentServiceTest extends TestCase {
 		$storage->method('file_put_contents')->willReturnCallback(function (string $p, string $c) {
 			$this->writes[] = [$p, $c];
 			$this->etag = 'e' . (count($this->writes) + 1);
-			return strlen($c);
+			return $this->writeResult ?? strlen($c);
 		});
 
 		$file = $this->createMock(File::class);
@@ -135,6 +137,43 @@ class DocumentServiceTest extends TestCase {
 		$this->assertSame([['notes/a.md', 'new']], $this->writes);
 		$this->assertSame('e2', $r['version']);
 		$this->assertSame(2, $this->events); // BeforeNodeWritten + NodeWritten
+	}
+
+	public static function incompleteWrites(): array {
+		return [
+			'short multibyte write' => ['ü', 1],
+			'zero bytes for nonempty content' => ['new', 0],
+			'failed write' => ['new', false],
+			'failed empty write' => ['', false],
+		];
+	}
+
+	#[DataProvider('incompleteWrites')]
+	public function testIncompleteWriteDoesNotAcknowledgeSave(string $content, int|false $written): void {
+		$this->writeResult = $written;
+		$this->locks->expects($this->once())->method('releaseLock')
+			->with('gonq/save/12', ILockingProvider::LOCK_EXCLUSIVE);
+		$error = $this->fails(500, 'write_failed', fn () => $this->service->save('admin', 12, '/notes/a.md', $content, 'e1'));
+		$this->assertSame([], $error->details);
+		$this->assertSame([['notes/a.md', $content]], $this->writes);
+		$this->assertSame(1, $this->events); // BeforeNodeWritten only
+	}
+
+	public static function completeWrites(): array {
+		return [
+			'empty' => ['', 0],
+			'multibyte' => ['ü', 2],
+			'float byte count' => ['ü', 2.0],
+		];
+	}
+
+	#[DataProvider('completeWrites')]
+	public function testCompleteWriteAcknowledgesSameFile(string $content, int|float $written): void {
+		$this->writeResult = $written;
+		$result = $this->service->save('admin', 12, '/notes/a.md', $content, 'e1');
+		$this->assertSame(12, $result['fileId']);
+		$this->assertSame('e2', $result['version']);
+		$this->assertSame(2, $this->events);
 	}
 
 	public function testQuotedAndWeakVersionTokensAreAccepted(): void {

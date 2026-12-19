@@ -79,9 +79,10 @@ class GonqServerTest extends TestCase {
 		$this->assertNotSame($etag, $props['etag']);
 		$this->assertSame($props['etag'], $r['json']['version']);
 		// the returned version is usable for the next save, and the file id is unchanged
-		$this->assertSame(200, Harness::save('alice', $id, "# again\n", $r['json']['version'], $path)['status']);
+		$this->assertSame(200, Harness::save('alice', $id, '', $r['json']['version'], $path)['status']);
 		$this->assertSame($id, Harness::davProps('alice', $path)['fileId']);
-		$this->assertSame("# again\n", Harness::open('alice', $id, $path)['json']['content']);
+		$this->assertSame('', Harness::davGet('alice', $path));
+		$this->assertSame('', Harness::open('alice', $id, $path)['json']['content']);
 	}
 
 	public function testStaleVersionIsConflictWithCurrentAndFileUntouched(): void {
@@ -160,10 +161,9 @@ class GonqServerTest extends TestCase {
 		}
 	}
 
-	/** Release gate, randomized: parallel DAV PUT (If-Match) and Gonq save from the same base; at most one may succeed. */
+	/** Release gate, randomized: parallel DAV PUT (If-Match) and Gonq save from the same base; exactly one must succeed. */
 	public function testGateDavPutVersusGonqSaveNeverBothSucceed(): void {
 		[$id, $etag, $path] = Harness::newFile('alice');
-		$both = [];
 		for ($i = 0; $i < $this->rounds; $i++) {
 			$res = Harness::runParallel([
 				'dav' => Harness::davPutHandle('alice', $path, "DAV$i\n", $etag),
@@ -171,16 +171,10 @@ class GonqServerTest extends TestCase {
 			]);
 			$davOk = in_array($res['dav']['status'], [200, 201, 204], true);
 			$gonqOk = $res['gonq']['status'] === 200;
-			if ($davOk && $gonqOk) {
-				$both[] = "round $i: final=" . json_encode(Harness::davGet('alice', $path));
-			}
-			$final = Harness::davGet('alice', $path);
-			if ($davOk xor $gonqOk) {
-				$this->assertSame($davOk ? "DAV$i\n" : "GONQ$i\n", $final, "round $i: content must be the winner's");
-			}
+			$this->assertNotSame($davOk, $gonqOk, "round $i: DAV {$res['dav']['status']}, Gonq {$res['gonq']['status']}");
+			$this->assertSame($davOk ? "DAV$i\n" : "GONQ$i\n", Harness::davGet('alice', $path), "round $i: content must be the winner's");
 			$etag = Harness::davProps('alice', $path)['etag'];
 		}
-		$this->assertSame([], $both, "A writer silently overwrote a different version:\n" . implode("\n", $both));
 	}
 
 	/** Release gate: two DAV PUTs with the same If-Match (the spike's finding) must not both succeed either. */
