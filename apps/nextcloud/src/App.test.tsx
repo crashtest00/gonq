@@ -1,4 +1,4 @@
-/** Covers the Nextcloud page: load, explicit Save with the expected version, read-only, draft recovery, conflict choices, permission/moved/identity errors and the other-tab guard. */
+/** Covers the Nextcloud page: load, explicit Save with the expected version, read-only, draft recovery, conflict choices, permission/moved/identity errors, uncertain save recovery and the other-tab guard. */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -124,6 +124,90 @@ describe('Nextcloud page', () => {
     await screen.findByText(/Saving failed/);
     expect(loadDrafts('ann', '42')[0]?.text).toBe('x# Title\n');
     expect(docText()).toBe('x# Title\n');
+  });
+
+  it('acknowledges a committed write after its response is lost and keeps newer editor text dirty', async () => {
+    const api = fakeApi();
+    let rejectSave!: (error: Error) => void;
+    api.save.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSave = reject; }));
+    api.read.mockResolvedValueOnce(file()).mockResolvedValue(file({ content: 'x# Title\n', version: 'v2' }));
+    const user = await open(api);
+    typeInEditor('x');
+    await user.click(saveBtn());
+    await screen.findByText('Saving…');
+    typeInEditor('y');
+    await user.click(saveBtn());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    rejectSave(new ApiError('network', 'Lost response'));
+    await screen.findByText('Unsaved changes');
+    expect(loadDrafts('ann', '42')[0]).toMatchObject({ baseVersion: 'v2', text: 'xy# Title\n' });
+    await user.click(saveBtn());
+    await screen.findByText('Saved');
+    expect(api.save).toHaveBeenLastCalledWith('xy# Title\n', 'v2', 'ann');
+  });
+
+  it('checks a malformed save response without marking unconfirmed text saved', async () => {
+    const remote = file({ userId: 'ann' });
+    const fetchFile = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => (
+      init?.method === 'PUT' ? Response.json({ fileId: 99, version: 'v2' }) : Response.json(remote)
+    ));
+    const api = createApi({ apiBase: '/api', fileId: '42', fileUrl: null, userId: 'ann', requestToken: 'token' }, fetchFile);
+    const user = await open(api);
+    typeInEditor('x');
+    await user.click(saveBtn());
+    await screen.findByText(/invalid save acknowledgment/);
+    expect(screen.queryByText('Saved')).toBeNull();
+    expect(fetchFile.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'PUT', 'GET']);
+    expect(fetchFile.mock.calls[2][1]?.cache).toBe('no-store');
+    expect(loadDrafts('ann', '42')[0]?.text).toBe('x# Title\n');
+  });
+
+  it('allows an explicit retry against the original version after an uncommitted write', async () => {
+    const api = fakeApi();
+    api.save.mockRejectedValueOnce(new ApiError('network', 'Lost response'));
+    const user = await open(api);
+    typeInEditor('x');
+    await user.click(saveBtn());
+    await screen.findByText(/Saving failed/);
+    expect(api.read).toHaveBeenCalledTimes(2);
+    expect(api.save).toHaveBeenCalledTimes(1);
+    await user.click(saveBtn());
+    await screen.findByText('Saved');
+    expect(api.save).toHaveBeenLastCalledWith('x# Title\n', 'v1', 'ann');
+  });
+
+  it.each(['network', 'unauthenticated'] as const)('blocks writes after a %s reconciliation failure until a fresh check succeeds', async (kind) => {
+    const api = fakeApi();
+    api.save.mockRejectedValueOnce(new ApiError('network', 'Lost response'));
+    api.read.mockResolvedValueOnce(file())
+      .mockRejectedValueOnce(new ApiError(kind, 'Cannot check'))
+      .mockResolvedValueOnce(file({ content: 'x# Title\n', version: 'v2' }));
+    const user = await open(api);
+    typeInEditor('x');
+    await user.click(saveBtn());
+    await screen.findByText('Save unconfirmed');
+    expect(saveBtn()).toBeDisabled();
+    expect(loadDrafts('ann', '42')[0]?.text).toBe('x# Title\n');
+    await user.click(screen.getByRole('button', { name: 'Check save status' }));
+    await screen.findByText('Saved');
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires deliberate overwrite after a changed reconciliation read and reports a racing conflict', async () => {
+    const api = fakeApi();
+    api.save.mockRejectedValueOnce(new ApiError('network', 'Lost response'))
+      .mockRejectedValueOnce(new ApiError('conflict', 'Another edit raced the overwrite'));
+    api.read.mockResolvedValueOnce(file()).mockResolvedValue(file({ content: 'other\n', version: 'v3' }));
+    const user = await open(api);
+    typeInEditor('x');
+    await user.click(saveBtn());
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    await user.click(saveBtn());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    await user.click(await screen.findByRole('button', { name: 'Overwrite with my version' }));
+    await screen.findByText(/Another edit raced/);
+    expect(api.save).toHaveBeenLastCalledWith('x# Title\n', 'v3', 'ann');
+    expect(loadDrafts('ann', '42')[0]?.text).toBe('x# Title\n');
   });
 
   it('on a conflict offers choices; overwriting saves against the server version', async () => {

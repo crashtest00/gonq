@@ -1,6 +1,6 @@
 /**
  * The Nextcloud page: a header with the file name, an explicit Save button and its state, banners for draft recovery, read-only access,
- * the other-tab guard and every save failure (with its choices), and the shared MarkdownEditor on the text. Controls are never hidden:
+ * the other-tab guard and save failures and recovery of unconfirmed saves, and the shared MarkdownEditor on the text. Controls are never hidden:
  * Save stays visible and says why it is disabled. An Outline toggle lists the headings (shared outlineOf) and jumps the editor to one. Exports App({host, fileId}).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -51,14 +51,14 @@ export default function App({ host, fileId }: Props) {
     : !doc.canWrite && !doc.identityBlocked
       ? 'Read-only: you do not have permission to change this file, so Save is disabled.'
       : null;
-  const saveDisabled = !doc.canWrite || !doc.dirty || doc.saving;
+  const saveDisabled = !doc.canWrite || !doc.dirty || doc.saving || doc.saveUncertain;
 
   return (
     <main className="nc-page">
       <header className="nc-bar">
         <h1 className="nc-title" title={doc.file?.path}>{name}</h1>
         <span className="nc-state" role="status">
-          {doc.saving ? 'Saving…' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
+          {doc.saving ? 'Saving…' : doc.saveUncertain ? 'Save unconfirmed' : doc.dirty ? 'Unsaved changes' : doc.savedAt ? 'Saved' : ''}
         </span>
         <button type="button" className="nc-btn" aria-pressed={outlineOpen} onClick={() => setOutlineOpen((o) => !o)}>Outline</button>
         <button type="button" className="nc-btn" onClick={() => host.lifecycle.downloadText(name, doc.fileText())}>Download copy</button>
@@ -128,7 +128,7 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
   const download = (
     <button type="button" className="nc-btn" onClick={() => downloadText(name, doc.fileText())}>Download my text</button>
   );
-  if (n.kind === 'conflict') {
+  if (n.kind === 'conflict' && !doc.saveUncertain) {
     return (
       <div className="nc-banner nc-banner-error" role="alert">
         <p>{n.message} Saving now would overwrite the other change.</p>
@@ -143,10 +143,11 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
     );
   }
   const text: Record<typeof n.kind, string> = {
+    conflict: 'The save could not be confirmed.',
     permission: 'Your permission to change this file was removed. Save is disabled.',
     gone: 'This file was moved or deleted, so it cannot be saved here.',
-    identity: 'You are now signed in as a different Nextcloud user. Reload to continue as that user; nothing was saved.',
-    'signed-out': 'You are signed out of Nextcloud. Sign in again in another tab, then press Save.',
+    identity: 'You are now signed in as a different Nextcloud user. Reload to continue as that user.',
+    'signed-out': 'You are signed out of Nextcloud. Sign in again in another tab, then try again.',
     failed: 'Saving failed.',
   };
   return (
@@ -155,7 +156,10 @@ function NoticeBanner({ doc, name, downloadText }: { doc: ReturnType<typeof useG
       {keep}
       <div className="nc-actions">
         {download}
-        {n.kind !== 'identity' && <button type="button" className="nc-btn" onClick={doc.dismissNotice}>Dismiss</button>}
+        {doc.saveUncertain && !doc.identityBlocked && (
+          <button type="button" className="nc-btn" disabled={doc.saving} onClick={() => void doc.checkSave()}>Check save status</button>
+        )}
+        {!doc.saveUncertain && n.kind !== 'identity' && <button type="button" className="nc-btn" onClick={doc.dismissNotice}>Dismiss</button>}
       </div>
     </div>
   );

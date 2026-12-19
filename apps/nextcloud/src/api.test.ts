@@ -21,7 +21,7 @@ describe('readConfig', () => {
 describe('createApi', () => {
   it('uses the generated file URL and sends the opened path with the save', async () => {
     const f = vi.fn(async (_u: string, init: RequestInit) =>
-      new Response(JSON.stringify(init.method === 'GET' ? { fileId: 42, userId: 'ann', name: 'a.md', path: '/Notes/a.md', content: '', version: 'v1', permissions: { read: true, update: true } } : { version: 'v2' })),
+      new Response(JSON.stringify(init.method === 'GET' ? { fileId: 42, userId: 'ann', name: 'a.md', path: '/Notes/a.md', content: '', version: 'v1', permissions: { read: true, update: true } } : { fileId: 42, version: 'v2' })),
     );
     const api = createApi({ ...cfg, fileUrl: '/sub/index.php/apps/gonq/api/v1/files/42' }, f as unknown as typeof fetch);
     await api.read();
@@ -69,12 +69,19 @@ describe('createApi', () => {
   );
 
   it('saves with the expected version', async () => {
-    const f = reply(200, { version: "v2" });
+    const f = reply(200, { fileId: 42, version: "v2" });
     await expect(createApi(cfg, f as unknown as typeof fetch).save('text', 'v1')).resolves.toEqual({ version: 'v2' });
     const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body as string)).toEqual({ content: 'text', expectedVersion: 'v1', path: null, expectedUser: 'ann' });
   });
+
+  it.each([null, { version: 'v2' }, { fileId: 43, version: 'v2' }, { fileId: 42, version: '  ' }])(
+    'rejects a malformed or wrong-file save acknowledgment (%j)',
+    async (body) => {
+      await expect(createApi(cfg, reply(200, body)).save('text', 'v1')).rejects.toMatchObject({ kind: 'server' });
+    },
+  );
 
   it.each([
     [409, {}, 'conflict'],

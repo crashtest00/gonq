@@ -1,9 +1,17 @@
 /**
  * The Nextcloud host's client for the Gonq app's backend endpoints (the contract is in docs/nextcloud-host.md). Exports readConfig (page
- * settings from the root element, the URL and Nextcloud's request token), createApi (`read` and `save` for one file id) and ApiError,
+ * settings from the root element, the URL and Nextcloud's request token), createApi (validated reads and save acknowledgments for one file ID) and ApiError,
  * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
  */
 import { sameUser } from './host/identity';
+
+export function usableVersion(version: unknown): version is string {
+  return typeof version === 'string' && version.trim().length > 0;
+}
+
+function matchesFileId(actual: unknown, expected: string | null): boolean {
+  return (typeof actual === 'number' || typeof actual === 'string') && String(actual) === expected;
+}
 
 export interface HostConfig {
   /** Absolute path prefix of the backend routes, without a trailing slash (default `/index.php/apps/gonq/api/v1`). */
@@ -138,26 +146,32 @@ export function createApi(cfg: HostConfig, fetchImpl: typeof fetch = (...a) => f
       validateRoute();
       const readUrl = new URL(url, location.href);
       readUrl.searchParams.set('expectedUser', openedUser);
-      const f = await call<Omit<RemoteFile, 'fileId'> & { fileId: number | string }>({ method: 'GET' }, readUrl.href);
+      const f = await call<Omit<RemoteFile, 'fileId'> & { fileId: number | string }>({ method: 'GET', cache: 'no-store' }, readUrl.href);
       if (!f || typeof f !== 'object') throw new ApiError('server', 'Nextcloud returned an invalid file response.');
       if (f.userId !== openedUser) throw new ApiError('identity-changed', MESSAGES['identity-changed']);
-      if (String(f.fileId) !== cfg.fileId || typeof f.name !== 'string' || typeof f.path !== 'string' ||
-          typeof f.content !== 'string' || typeof f.version !== 'string' || !f.version ||
+      if (!matchesFileId(f.fileId, cfg.fileId) || typeof f.name !== 'string' || typeof f.path !== 'string' ||
+          typeof f.content !== 'string' || !usableVersion(f.version) ||
           typeof f.permissions?.read !== 'boolean' || typeof f.permissions.update !== 'boolean') {
         throw new ApiError('server', 'Nextcloud returned an invalid file response.');
       }
       if (!f.permissions.read) throw new ApiError('permission', MESSAGES.permission);
+      if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', MESSAGES['not-found']);
       openedPath = f.path;
       return { ...f, fileId: String(f.fileId) };
     },
     save: async (content, expectedVersion, expectedUser = openedUser) => {
       validateRoute();
       assertSameUser(openedUser, expectedUser);
-      return call<{ version: string }>({
+      const ack = await call<{ fileId: unknown; version: unknown; userId?: unknown }>({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: openedUser }),
       });
+      if (!ack || !matchesFileId(ack.fileId, cfg.fileId) || !usableVersion(ack.version)) {
+        throw new ApiError('server', 'Nextcloud returned an invalid save acknowledgment.');
+      }
+      assertSameUser(openedUser, ack.userId);
+      return { version: ack.version };
     },
   };
 }

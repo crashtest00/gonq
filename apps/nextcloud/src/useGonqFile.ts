@@ -1,13 +1,13 @@
 /**
  * useGonqFile: the state machine behind the Nextcloud page for one file. Loads through the Host, uses the shared document session for editor text and original line endings and tracks the base version, saves only on `save()` (with the expected version), writes every unsaved edit to the local draft store, and turns each
- * backend error into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
+ * backend error or uncertain save into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
  * Unsaved text is never dropped: any failed save keeps the draft, and taking the server's copy re-offers the replaced text as a draft.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDocument } from '@gonq/editor/document/useDocument';
 import { normalizeEol } from '@gonq/editor/document/eol';
 import type { Host } from './host/boundary';
-import type { Notice } from './host/errors';
+import { usableVersion, type Notice } from './host/errors';
 import type { Draft } from './drafts';
 
 export type { Notice };
@@ -26,6 +26,8 @@ export interface GonqFile {
   canWrite: boolean;
   identityBlocked: boolean;
   saving: boolean;
+  saveUncertain: boolean;
+  checkSave(): Promise<void>;
   savedAt: number | null;
   notice: Notice | null;
   draftOffer: Draft | null;
@@ -76,6 +78,9 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
   const [attempt, setAttempt] = useState(0);
   const blocked = useRef(false);
   const pending = useRef(false);
+  const reconcilePending = useRef<(() => Promise<void>) | null>(null);
+  const [saveUncertain, setSaveUncertain] = useState(false);
+  const conflict = useRef<Notice | null>(null);
   const live = useRef({ activeId, version, canWrite, locked, draftOffer });
   live.current = { activeId, version, canWrite, locked, draftOffer };
   const report = useCallback((error: unknown) => {
@@ -134,7 +139,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     const { activeId: id, version: baseVersion, draftOffer: offered } = live.current;
     const tab = id === null ? null : peek(id);
     if (!tab) return;
-    if (!tab.dirty) {
+    if (!tab.dirty && !reconcilePending.current && !conflict.current) {
       if (offered?.baseVersion !== baseVersion) drafts.clear(fileId, baseVersion);
       return;
     }
@@ -149,53 +154,110 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     if (phase.name === 'ready') return lifecycle.onPageHidden(persist);
   }, [lifecycle, persist, phase.name]);
 
-  const write = async (overwrite: boolean) => {
-    const { activeId: id, canWrite: writable, locked: otherTab } = live.current;
-    const tab = id === null ? null : peek(id);
-    if (id === null || !tab?.dirty || !writable || otherTab || blocked.current || pending.current) return;
+  const readSameFile = async () => {
+    const latest = await files.read();
+    if (latest.fileId !== file?.fileId || latest.path !== file.path) {
+      throw errors.fileChanged();
+    }
+    if (!latest.permissions.read || !usableVersion(latest.version)) {
+      throw errors.invalidResponse('Nextcloud returned an invalid file response.');
+    }
+    return latest;
+  };
+
+  const runSaveAction = async (action: () => Promise<void>) => {
+    if (pending.current || blocked.current) return;
     pending.current = true;
     setSaving(true);
     try {
-      let expected = live.current.version;
-      if (overwrite) {
-        const latest = await files.read();
-        if (!latest.permissions.update) throw errors.readOnly();
-        expected = latest.version;
-      }
-      const snapshot = peek(id);
-      if (!snapshot?.dirty || live.current.locked) return;
-      persist();
-      const result = await files.save(snapshot.text, expected);
-      saved(id, snapshot.meta, snapshot.text);
-      setVersion(result.version);
-      setSavedAt(Date.now());
-      setNotice(null);
-      if (fileId) {
-        drafts.clear(fileId);
-        const remaining = peek(id);
-        if (remaining?.dirty) {
-          setDraftStoreFailed(!drafts.save({
-            fileId,
-            baseVersion: result.version,
-            text: remaining.text,
-            savedAt: Date.now(),
-          }));
-        }
-      }
+      await action();
     } catch (error) {
-      report(error);
+      const failure = report(error);
+      if (failure.kind === 'conflict') conflict.current = failure;
     } finally {
       pending.current = false;
       setSaving(false);
     }
   };
 
+  const write = async (overwrite: boolean) => {
+    const { activeId: id, canWrite: writable, locked: otherTab } = live.current;
+    if (id === null || !peek(id)?.dirty || !writable || otherTab || reconcilePending.current) return;
+    if (conflict.current && !overwrite) {
+      setNotice(conflict.current);
+      return;
+    }
+    await runSaveAction(async () => {
+      const baseVersion = live.current.version;
+      const before = overwrite ? await readSameFile() : null;
+      if (before && !before.permissions.update) throw errors.readOnly();
+      const expected = before?.version ?? baseVersion;
+      const snapshot = peek(id);
+      if (!snapshot?.dirty || live.current.locked) return;
+      persist();
+      setSavedAt(null);
+
+      const acknowledge = (ackVersion: string) => {
+        conflict.current = null;
+        saved(id, snapshot.meta, snapshot.text);
+        live.current.version = ackVersion;
+        setVersion(ackVersion);
+        setSavedAt(Date.now());
+        setNotice(null);
+        if (!fileId) return;
+        drafts.clear(fileId);
+        const remaining = peek(id);
+        if (remaining?.dirty) {
+          setDraftStoreFailed(!drafts.save({
+            fileId,
+            baseVersion: ackVersion,
+            text: remaining.text,
+            savedAt: Date.now(),
+          }));
+        }
+      };
+
+      let ackVersion: string;
+      try {
+        const result = await files.save(snapshot.text, expected);
+        if (!usableVersion(result?.version)) throw errors.invalidResponse('Nextcloud returned an invalid save acknowledgment.');
+        ackVersion = result.version;
+      } catch (error) {
+        if (!errors.noticeFor(error).uncertain) throw error;
+
+        reconcilePending.current = async () => {
+          const latest = await readSameFile();
+          setCanWrite(latest.permissions.update);
+          reconcilePending.current = null;
+          setSaveUncertain(false);
+          if (latest.content === snapshot.text) {
+            acknowledge(latest.version);
+            return;
+          }
+          if (latest.version === baseVersion && latest.version === expected &&
+              latest.content === (before?.content ?? snapshot.original)) {
+            throw error;
+          }
+          const changed = errors.conflict('The server copy differs from the save attempt.');
+          conflict.current = errors.noticeFor(changed).notice;
+          persist();
+          throw changed;
+        };
+        setSaveUncertain(true);
+        persist();
+        await reconcilePending.current();
+        return;
+      }
+      acknowledge(ackVersion);
+    });
+  };
+
   const takeServerCopy = async () => {
-    if (activeId === null || pending.current || blocked.current) return;
+    if (activeId === null || pending.current || blocked.current || reconcilePending.current) return;
     pending.current = true;
     setSaving(true);
     try {
-      const latest = await files.read();
+      const latest = await readSameFile();
       const mine = peek(activeId)?.text;
       if (fileId) {
         if (live.current.version !== latest.version) drafts.clear(fileId, live.current.version);
@@ -207,6 +269,8 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       setFile({ fileId: latest.fileId, name: latest.name, path: latest.path });
       setVersion(latest.version);
       setCanWrite(latest.permissions.update);
+      conflict.current = null;
+      setSavedAt(null);
       setEditor.current(normalizeEol(latest.content));
       setNotice(null);
       setDraftOffer(fileId ? (drafts.load(fileId)[0] ?? null) : null);
@@ -228,6 +292,10 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     canWrite: canWrite && !locked && !identityBlocked,
     identityBlocked,
     saving,
+    saveUncertain,
+    checkSave: async () => {
+      if (reconcilePending.current) await runSaveAction(reconcilePending.current);
+    },
     savedAt,
     notice,
     draftOffer,
