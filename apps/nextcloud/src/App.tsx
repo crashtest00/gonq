@@ -1,10 +1,11 @@
-/** Nextcloud document page with guarded navigation, Save, draft recovery, editing controls and a shared Markdown outline. */
+/** Nextcloud document page with guarded navigation, Save, draft recovery, editing controls, Markdown media and a shared outline. */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { MarkdownEditor, type EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import type { TableTarget } from '@gonq/editor/editor/tables';
 import { parseCommentThreads, type CommentThread } from '@gonq/editor/comment-threads';
 import { outlineOf } from '@gonq/editor/model/outline';
 import { EditorActions, TableActions } from './EditorActions';
+import { openExternal } from './platform/external';
 import { replaceFromSource } from './platform/editorState';
 import type { Host } from './host/boundary';
 import { useFileLock } from './tabLock';
@@ -31,6 +32,7 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
   const setEditorText = useCallback((text: string) => replaceFromSource(() => editor.current?.replaceText(text)), []);
   const doc = useGonqFile({ host, fileId, setEditorText, locked: !lock.held });
   const name = doc.file?.name ?? 'Gonq';
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [table, setTable] = useState<TableTarget | null>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -129,6 +131,12 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
           <p>This browser would not store a local draft, so unsaved edits are not backed up. Save or download your copy soon.</p>
         </div>
       )}
+      {linkError && (
+        <div className="nc-banner nc-banner-error" role="alert">
+          <p>{linkError}</p>
+          <button type="button" className="nc-btn" onClick={() => setLinkError(null)}>Dismiss</button>
+        </div>
+      )}
       {doc.notice && <NoticeBanner doc={doc} name={name} downloadText={host.lifecycle.downloadText} onTakeServerCopy={() => requestChange({ kind: 'replace', run: () => void doc.takeServerCopy() })} />}
 
       <div className="nc-body">
@@ -139,7 +147,17 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
             ))}
           </nav>
         )}
-        <div className="nc-editor" data-readonly={!doc.canWrite || undefined}>
+        <div className="nc-editor" data-readonly={!doc.canWrite || undefined} onClickCapture={(event) => {
+          if (!(event.ctrlKey || event.metaKey) || !(event.target instanceof HTMLElement)) return;
+          const href = event.target.closest<HTMLElement>('.cm-link')?.dataset.href;
+          if (href === undefined) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void openExternal(href).then(
+            () => setLinkError(null),
+            (error: Error) => setLinkError(error.message),
+          );
+        }}>
           <MarkdownEditor
             ref={editor}
             tabId={1}

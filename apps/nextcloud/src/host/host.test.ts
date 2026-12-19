@@ -1,4 +1,4 @@
-/** Covers the Nextcloud host boundary: identity comparison, opened-user contract of the API, error mapping, image boundary, lifecycle services. */
+/** Covers the Nextcloud host boundary: identity comparison, opened-user contract of the API, error mapping, lifecycle services. */
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApi, type HostConfig } from '../api';
 import { noticeFor } from './errors';
@@ -51,13 +51,6 @@ describe('identity', () => {
 
 describe('host services', () => {
   const host = createHost(createApi(cfg, (async () => json(200, file)) as unknown as typeof fetch));
-
-  it('keeps the image boundary: direct URLs resolve, pictures beside the file are refused', async () => {
-    await expect(host.images.resolve('https://x/y.png', '/a.md')).resolves.toBe('https://x/y.png');
-    await expect(host.images.resolve('data:image/png;base64,AA', null)).resolves.toMatch(/^data:/);
-    await expect(host.images.resolve('pics/y.png', '/Notes/a.md')).rejects.toThrow(/not shown in Gonq yet/);
-    await expect(host.images.resolve('file:///etc/passwd', null)).rejects.toThrow();
-  });
 
   it('keys drafts by the opened user', () => {
     host.lifecycle.drafts.save({ fileId: '42', baseVersion: 'v1', text: 'mine', savedAt: 1 });

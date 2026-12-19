@@ -1,14 +1,22 @@
-/**
- * Nextcloud adapter for the shared editor's `platform/external` (vite.config.ts swaps it in): links open in a new browser tab,
- * never through a native opener.
- */
+/** Validates external navigation for the Nextcloud editor and its link insertion dialog. */
 export const REPO_URL = 'https://github.com/crashtest00/gonq';
 
-/** Nothing opens natively in the browser, so the editor uses a normal new tab. */
+export function externalUrl(value: string): string | undefined {
+  if (!/^https:\/\//i.test(value) || /[\\\x00-\x1f\x7f]/.test(value)) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export function opensExternallyNatively(): boolean {
   return false;
 }
 
 export async function openExternal(url: string): Promise<void> {
-  window.open(url, '_blank', 'noopener,noreferrer');
+  const href = externalUrl(url);
+  if (!href) throw new Error('Only HTTPS links without credentials can be opened.');
+  window.open(href, '_blank', 'noopener,noreferrer');
 }

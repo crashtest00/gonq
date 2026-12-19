@@ -1,4 +1,5 @@
-/** Nextcloud controls for shared formatting, history and contextual table actions. */
+/** Nextcloud controls for shared formatting, history and contextual table actions, including HTTPS link insertion. */
+import { externalUrl } from './platform/external';
 import { useRef, type RefObject } from 'react';
 import type { EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import { FORMATS } from '@gonq/editor/editor/formatTools';
@@ -53,10 +54,10 @@ export function EditorActions({ editor, readOnly, raw, onRawChange }: EditorActi
           event.preventDefault();
           if (readOnly) return;
           const url = String(new FormData(event.currentTarget).get('url'));
-          const { href, protocol } = new URL(url);
+          const href = externalUrl(url);
           const input = event.currentTarget.elements.namedItem('url') as HTMLInputElement;
-          if (protocol !== 'https:' && protocol !== 'http:' && protocol !== 'mailto:') {
-            input.setCustomValidity('Enter an HTTP, HTTPS or mailto URL.');
+          if (!href) {
+            input.setCustomValidity('Enter an HTTPS URL without credentials.');
             input.reportValidity();
             return;
           }

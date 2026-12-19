@@ -18,7 +18,7 @@ import { sameUser } from './identity';
 export type HostFileAccess = FileAccess<'versioned', RemoteFile>;
 
 export interface HostImages {
-  /** A URL an <img> can show for `src`, or a rejection whose message the editor shows. Only http(s), data and blob resolve until NC-07..NC-09. */
+  /** A URL an <img> can show for `src`, or a rejection whose message the editor shows. Only authorized document-relative raster images resolve. */
   resolve(src: string, docPath: string | null): Promise<string>;
 }
 
@@ -111,7 +111,15 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
         return result;
       },
     },
-    images: { resolve: loadImage },
+    images: {
+      resolve: async (src, path) => {
+        if (!path || !api.readImage) return loadImage(src, path);
+        assertIdentity(currentUser());
+        const image = await api.readImage(src, path).catch(checkFailure);
+        assertIdentity(currentUser());
+        return image;
+      },
+    },
     identity,
     lifecycle: {
       acquireTabLock: (fileId) => {

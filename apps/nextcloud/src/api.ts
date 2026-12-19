@@ -1,8 +1,9 @@
 /**
- * The Nextcloud host's client for the Gonq app's backend endpoints (the contract is in docs/nextcloud-host.md). Exports readConfig (page
- * settings from the root element, the URL and Nextcloud's request token), createApi (validated reads and save acknowledgments for one file ID) and ApiError,
+ * The Nextcloud host's client for the Gonq app's backend endpoints (see apps/nextcloud/README.md). Exports readConfig (page
+ * settings from the root element, the URL and Nextcloud's request token), createApi (validated document and image responses and save acknowledgments for one file ID) and ApiError,
  * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
  */
+import { assertRelativeImage, rasterDataUrl } from './platform/images';
 import { sameUser } from './host/identity';
 
 export function usableVersion(version: unknown): version is string {
@@ -102,6 +103,7 @@ export interface Api {
   /** The user the file was opened as (the page's user id): captured at construction, sent with every read and save as `expectedUser`. */
   readonly openedUser: string;
   read(): Promise<RemoteFile>;
+  readImage?(src: string, path: string): Promise<string>;
   /** Writes `content` if the file is still at `expectedVersion`; resolves with the new version. */
   save(content: string, expectedVersion: string, expectedUser?: string): Promise<{ version: string }>;
 }
@@ -116,6 +118,18 @@ export function createApi(
   let requestToken = cfg.requestToken;
   /** The path the file was opened at; sent with every save so the server refuses a file moved or replaced under that id. */
   let openedPath: string | null = null;
+  async function refreshToken(status: number, body: ErrorBody, mayRefresh: boolean): Promise<boolean> {
+    if (status !== 412 || body.message !== 'CSRF check failed') return false;
+    if (mayRefresh && refreshRequestToken) {
+      try {
+        requestToken = await refreshRequestToken();
+        return true;
+      } catch {
+        // A failed Nextcloud token refresh requires signing in again.
+      }
+    }
+    throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
+  }
   async function call<T>(init: RequestInit, requestUrl = url, mayRefresh = true): Promise<T> {
     let res: Response;
     try {
@@ -139,18 +153,7 @@ export function createApi(
     if (!res.ok) {
       const b = (body ?? {}) as ErrorBody;
       assertSameUser(openedUser, b.userId);
-      // Nextcloud rejects a stale session token before invoking the document controller.
-      if (res.status === 412 && b.message === 'CSRF check failed') {
-        if (mayRefresh && refreshRequestToken) {
-          try {
-            requestToken = await refreshRequestToken();
-          } catch {
-            throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
-          }
-          return call<T>(init, requestUrl, false);
-        }
-        throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
-      }
+      if (await refreshToken(res.status, b, mayRefresh)) return call<T>(init, requestUrl, false);
       const kind = kindOf(res.status, b);
       throw new ApiError(kind, b.message || MESSAGES[kind], b.current?.version);
     }
@@ -180,6 +183,41 @@ export function createApi(
       if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', 'The file was renamed or moved. Reopen it from Files at its new location.');
       openedPath = f.path;
       return { ...f, fileId: String(f.fileId) };
+    },
+    readImage: async (src, path) => {
+      validateRoute();
+      assertRelativeImage(src);
+      if (!openedPath || path !== openedPath) {
+        throw new Error('Reopen this document from Nextcloud Files to display its images.');
+      }
+      const imageUrl = new URL(url, location.href);
+      if (imageUrl.origin !== location.origin) throw new Error('Invalid Nextcloud image endpoint.');
+      imageUrl.pathname += '/image';
+      imageUrl.search = new URLSearchParams({ expectedUser: openedUser, path, src }).toString();
+      const requestImage = async (mayRefresh: boolean): Promise<string> => {
+        const response = await fetchImpl(imageUrl.href, {
+          credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+          headers: { requesttoken: requestToken, 'OCS-APIRequest': 'true' },
+        }).catch(() => { throw new Error('Could not load the image from Nextcloud.'); });
+        if (response.ok) return rasterDataUrl(response);
+        const body = (await response.json().catch(() => null) ?? {}) as ErrorBody;
+        if (await refreshToken(response.status, body, mayRefresh)) return requestImage(false);
+        assertSameUser(openedUser, body.userId);
+        if (body.code === 'account_mismatch') throw new ApiError('identity-changed', MESSAGES['identity-changed']);
+        if (body.code === 'identity_changed') {
+          throw new ApiError('not-found', 'The document moved. Reopen it from Files to display its images.');
+        }
+        const reasons: Record<number, string> = {
+          400: 'This relative image path is unsupported.',
+          401: 'Sign in to Nextcloud to display this image.',
+          403: 'You do not have permission to view this image.',
+          404: 'This image could not be found.',
+          413: 'This image exceeds Nextcloud’s 5 MiB limit.',
+          415: 'This image type is unsupported or its contents do not match its type.',
+        };
+        throw new Error(reasons[response.status] ?? 'Nextcloud could not display this image.');
+      };
+      return requestImage(true);
     },
     save: async (content, expectedVersion, expectedUser = openedUser) => {
       validateRoute();
