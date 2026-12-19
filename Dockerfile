@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 COPY apps/desktop/package.json apps/desktop/
 COPY apps/mobile/package.json apps/mobile/
+COPY apps/nextcloud/package.json apps/nextcloud/
 COPY packages/editor/package.json packages/editor/
 RUN npm ci
 COPY . .
