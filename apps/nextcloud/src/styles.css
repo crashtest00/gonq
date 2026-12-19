@@ -1,28 +1,89 @@
 @import '@gonq/editor/styles/tokens.css';
 @import '@gonq/editor/styles/editor.css';
 
-html, body, #gonq-root { height: 100%; margin: 0; }
-body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: var(--text-ui-body); }
-* { box-sizing: border-box; }
-::selection { background: var(--selection); color: var(--selection-foreground); }
-.theme-switching, .theme-switching * { transition: none !important; animation: none !important; }
+html:has(body > #gonq-root), body:has(> #gonq-root) { height: 100%; margin: 0; }
+#gonq-root {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  --background: var(--color-main-background, #fff);
+  --surface: var(--color-main-background, #fff);
+  --foreground: var(--color-main-text, #222);
+  --border: var(--color-border, #ddd);
+  --muted-foreground: var(--color-text-maxcontrast, #595959);
+  --primary: var(--color-primary-element, #00679e);
+  --primary-foreground: var(--color-primary-element-text, #fff);
+  --primary-text: var(--primary);
+  --primary-text-hover: var(--color-primary-element-hover, var(--primary));
+  --ring: var(--primary);
+  --destructive: var(--color-error, #c00);
+  --row-selected: var(--color-primary-element-light, #e5f2fa);
+  --row-selected-foreground: var(--color-primary-element-light-text, var(--foreground));
+  --selection: var(--row-selected);
+  --selection-foreground: var(--row-selected-foreground);
+  background: var(--background);
+  color: var(--foreground);
+}
+#gonq-root * { box-sizing: border-box; }
 
-.nc-page { display: flex; flex-direction: column; height: 100%; }
+.nc-page { display: flex; flex-direction: column; height: 100%; overflow: auto; }
 .nc-status { padding: var(--space-4); color: var(--muted-foreground); }
-.nc-bar { display: flex; align-items: center; gap: var(--space-3); flex: none; padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+.nc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); flex: none; padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
 .nc-title { flex: 1; min-width: 0; margin: 0; font-size: var(--text-ui-heading); font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nc-state { color: var(--muted-foreground); font-size: var(--text-caption); }
-.nc-btn { min-height: 36px; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.nc-btn { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--border-radius-element, var(--radius-control)); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
 .nc-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .nc-btn:disabled { opacity: .5; cursor: default; }
-.nc-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-semibold); }
+#gonq-root .nc-btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-semibold); }
 .nc-banner { flex: none; padding: var(--space-3) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
 .nc-banner p { margin: 0 0 var(--space-2); }
 .nc-banner-error { border-left: 4px solid var(--destructive); }
 .nc-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.nc-editor { flex: 1; min-height: 0; overflow: auto; }
+.nc-editor { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.nc-editor > .gonq-editor { flex: 1; min-width: 0; }
+/* Nextcloud styles editable divs as form fields. Keep those rules off the editor canvas and its block widgets. */
+#gonq-root .cm-content,
+#gonq-root .cm-content div[contenteditable="false"] {
+  width: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: inherit;
+  opacity: 1;
+  text-overflow: clip;
+}
+#gonq-root .cm-content { width: 100%; min-width: 0; height: auto; cursor: text; }
+#gonq-root .cm-content div[contenteditable="false"] { min-height: 0; padding: 0; }
+#gonq-root .cm-content div.cm-table-wrap { max-width: 100%; padding: 8px 0; }
+.nc-editor[data-readonly] .cm-task-box { cursor: default; }
 
-.nc-body { display: flex; flex: 1; min-height: 0; }
+.nc-body { display: flex; flex: 1; min-height: 12rem; }
 .nc-outline { flex: none; width: 16rem; overflow: auto; padding: var(--space-2); border-right: 1px solid var(--border); background: var(--surface); }
-.nc-outline-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; padding-block: var(--space-1); }
+.nc-outline-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; overflow-wrap: anywhere; min-height: 44px; padding-block: var(--space-1); }
 .nc-outline-item:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.nc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--border); }
+.nc-mode { display: inline-flex; min-height: 44px; align-items: center; gap: var(--space-2); padding-inline-end: var(--space-2); cursor: pointer; }
+.nc-mode input { accent-color: var(--primary); }
+.nc-btn.nc-icon { display: inline-flex; justify-content: center; align-items: center; width: 44px; padding: 0; }
+.nc-btn[aria-pressed="true"], .nc-btn[aria-expanded="true"] { background: var(--row-selected); color: var(--row-selected-foreground); }
+.nc-dialog { max-width: min(90vw, 28rem); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--border-radius-large, var(--radius-container)); background: var(--surface); color: var(--foreground); }
+.nc-dialog:not([open]) { display: none; }
+.nc-dialog::backdrop { background: var(--scrim); }
+.nc-comment p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nc-dialog h2 { margin: 0 0 var(--space-4); }
+.nc-url { display: grid; gap: var(--space-1); margin-block-end: var(--space-4); }
+.nc-url input { width: 100%; }
+
+@media (max-width: 600px) {
+  .nc-bar { gap: var(--space-2); }
+  .nc-title { order: -1; flex-basis: 100%; }
+  .nc-state:empty { display: none; }
+  .nc-body { flex-direction: column; }
+  .nc-outline { width: auto; max-height: 30%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .nc-editor .gonq-editor .cm-content { padding-inline: var(--space-4); }
+}

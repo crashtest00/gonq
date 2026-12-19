@@ -12,6 +12,6 @@ const root = document.getElementById('gonq-root')!;
 const { host, fileId } = createPageHost(root);
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
-    <App host={host} fileId={fileId} />
+    <App host={host} fileId={fileId} filesUrl={root.dataset.filesUrl} />
   </React.StrictMode>,
 );

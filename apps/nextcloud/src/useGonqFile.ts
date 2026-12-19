@@ -307,7 +307,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     takeServerCopy,
     dismissNotice: () => setNotice(null),
     restoreDraft: () => {
-      if (!draftOffer) return;
+      if (!draftOffer || !canWrite || locked || identityBlocked) return;
       if (fileId) drafts.clear(fileId, draftOffer.baseVersion); // rewritten under the current version by the next persist
       setEditor.current(normalizeEol(draftOffer.text));
       replaceText(draftOffer.text);
