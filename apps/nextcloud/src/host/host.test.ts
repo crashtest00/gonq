@@ -45,7 +45,7 @@ describe('identity', () => {
 
   it('an identity change blocks saving and is reported as a notice', () => {
     expect(noticeFor(new ApiError('identity-changed', 'm'))).toMatchObject({ notice: { kind: 'identity' }, canWrite: false, blocked: true });
-    expect(noticeFor(new Error('boom'))).toEqual({ notice: { kind: 'failed', message: 'boom' } });
+    expect(noticeFor(new Error('boom'))).toEqual({ notice: { kind: 'failed', message: 'boom' }, uncertain: true });
   });
 });
 

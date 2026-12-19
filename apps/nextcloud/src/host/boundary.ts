@@ -44,7 +44,10 @@ export interface HostErrors {
   /** Turns any thrown value into the banner notice and its effect on saving. */
   noFileChosen(): Notice;
   readOnly(): Error;
-  noticeFor(e: unknown): { notice: Notice; canWrite?: false; blocked?: true };
+  fileChanged(): Error;
+  invalidResponse(message: string): Error;
+  conflict(message: string): Error;
+  noticeFor(e: unknown): { notice: Notice; canWrite?: false; blocked?: true; uncertain?: true };
 }
 
 export interface Host {
@@ -101,7 +104,9 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
       },
       save: async (content, version) => {
         assertIdentity(currentUser());
-        return api.save(content, version, identity.openedUser).catch(checkFailure);
+        const result = await api.save(content, version, identity.openedUser).catch(checkFailure);
+        assertIdentity(currentUser());
+        return result;
       },
     },
     images: { resolve: loadImage },
@@ -138,6 +143,9 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
     errors: {
       noFileChosen: () => ({ kind: 'gone', message: 'No file was chosen. Use Open in Gonq from the Files app.' }),
       readOnly: () => new ApiError('permission', 'You have read-only access to this file now.'),
+      fileChanged: () => new ApiError('not-found', 'The opened file was moved or replaced.'),
+      invalidResponse: (message) => new ApiError('server', message),
+      conflict: (message) => new ApiError('conflict', message),
       noticeFor,
     },
   };
