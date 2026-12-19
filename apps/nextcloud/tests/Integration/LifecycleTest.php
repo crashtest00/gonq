@@ -67,6 +67,7 @@ class LifecycleTest extends TestCase {
 		$this->assertStringContainsString('id="body-user"', $html);
 		$this->assertStringContainsString('data-user-id="carol"', $html);
 		$this->assertStringContainsString('data-file-id="' . $id . '"', $html);
+		$this->assertStringContainsString('data-files-url="' . $webroot . '/index.php/apps/files/"', $html);
 		$this->assertStringContainsString('data-file-url="' . $webroot . Harness::gonqPath($id) . '"', $html);
 		$this->assertMatchesRegularExpression('#<script type="module" nonce="[^"]+" src="' . preg_quote($webroot, '#') . '/custom_apps/gonq/dist/assets/gonq-editor\.js\?v=0\.3\.0"#', $html);
 		$this->assertMatchesRegularExpression('#<link rel="stylesheet" href="' . preg_quote($webroot, '#') . '/custom_apps/gonq/dist/assets/gonq-editor\.css\?v=0\.3\.0"#', $html);

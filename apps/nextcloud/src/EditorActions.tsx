@@ -1,0 +1,109 @@
+/** Nextcloud controls for shared formatting, history and contextual table actions. */
+import { useRef, type RefObject } from 'react';
+import type { EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
+import { FORMATS } from '@gonq/editor/editor/formatTools';
+import { TOOLS } from '@gonq/editor/editor/tableTools';
+import type { TableTarget } from '@gonq/editor/editor/tables';
+
+interface EditorActionsProps {
+  editor: RefObject<EditorHandle>;
+  readOnly: boolean;
+  raw: boolean;
+  onRawChange(raw: boolean): void;
+}
+
+export function EditorActions({ editor, readOnly, raw, onRawChange }: EditorActionsProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  return (
+    <div className="nc-controls" role="group" aria-label="Editor controls">
+      <label className="nc-mode">
+        <input type="checkbox" role="switch" checked={raw} onChange={(event) => onRawChange(event.target.checked)} />
+        Raw Markdown
+      </label>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.undo()}>Undo</button>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.redo()}>Redo</button>
+      {FORMATS.map(({ format, label, icon: Icon }) => (
+        <button
+          key={format}
+          type="button"
+          className="nc-btn nc-icon"
+          title={label}
+          aria-label={label}
+          disabled={readOnly}
+          onClick={() => {
+            if (format === 'link') dialog.current?.showModal();
+            else editor.current?.format(format);
+          }}
+        >
+          <Icon size={20} aria-hidden="true" />
+        </button>
+      ))}
+      <dialog
+        ref={dialog}
+        className="nc-dialog"
+        aria-labelledby="gonq-link-title"
+        onClose={(event) => {
+          const form = event.currentTarget.querySelector('form');
+          form?.reset();
+          (form?.elements.namedItem('url') as HTMLInputElement | null)?.setCustomValidity('');
+        }}
+      >
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (readOnly) return;
+          const url = String(new FormData(event.currentTarget).get('url'));
+          const { href, protocol } = new URL(url);
+          const input = event.currentTarget.elements.namedItem('url') as HTMLInputElement;
+          if (protocol !== 'https:' && protocol !== 'http:' && protocol !== 'mailto:') {
+            input.setCustomValidity('Enter an HTTP, HTTPS or mailto URL.');
+            input.reportValidity();
+            return;
+          }
+          dialog.current?.close();
+          editor.current?.format('link', href.replace(/[(]/g, '%28').replace(/[)]/g, '%29'));
+        }}>
+          <h2 id="gonq-link-title">Insert link</h2>
+          <label className="nc-url">URL <input name="url" type="url" required onInput={(event) => event.currentTarget.setCustomValidity('')} /></label>
+          <div className="nc-actions">
+            <button type="button" className="nc-btn" onClick={() => dialog.current?.close()}>Cancel</button>
+            <button type="submit" className="nc-btn nc-btn-primary" disabled={readOnly}>Insert</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+export function TableActions({ editor, target }: { editor: RefObject<EditorHandle>; target: TableTarget }) {
+  return (
+    <div
+      className="nc-controls"
+      role="group"
+      aria-label="Table actions"
+      data-table-toolbar
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Element) || (!event.currentTarget.contains(next) && !next.closest('.cm-editor'))) {
+          editor.current?.releaseTable();
+        }
+      }}
+    >
+      {TOOLS.map(({ op, label, icon }) => (
+        <button
+          key={op}
+          className="nc-btn nc-icon"
+          type="button"
+          aria-label={label}
+          title={label}
+          aria-pressed={op === 'left' || op === 'center' || op === 'right' ? target.align === op : undefined}
+          disabled={target.disabled.includes(op)}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => editor.current?.tableAction(op)}
+        >
+          {icon}
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const adapter = (name: string) => path.join(here, 'src/platform', `${name}.ts`);
 
 /**
- * The shared editor reaches a few platform modules (images, external links) that call Tauri. This host never
+ * The shared editor reaches a platform modules that call Tauri and a state factory used to enforce read-only access. This host never
  * edits shared source: it swaps each of them, wherever it is imported from, for a Nextcloud adapter in src/platform/, so the bundle holds no @tauri-apps code.
  */
 export function nextcloudPlatform(): Plugin {
@@ -21,6 +21,9 @@ export function nextcloudPlatform(): Plugin {
     name: 'gonq-nextcloud-platform',
     enforce: 'pre',
     async resolveId(source, importer, options) {
+      if (source === './extensions' && importer?.endsWith('/packages/editor/src/editor/MarkdownEditor.tsx')) {
+        return adapter('editorState');
+      }
       const m = /(?:^|\/)platform\/(\w+)(?:\.ts)?$/.exec(source);
       if (!m || !replaced.has(m[1]) || importer?.startsWith(path.join(here, 'src'))) return null;
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
