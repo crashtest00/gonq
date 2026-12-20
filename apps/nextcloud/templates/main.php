@@ -8,6 +8,7 @@ declare(strict_types=1);
  * @var array $_ template variables: fileId, userId, displayName, fileUrl, filesUrl, scriptUrl, styleUrl, cspNonce
  */
 ?>
+<?php \OCP\Util::addTranslations('gonq'); ?>
 <link rel="stylesheet" href="<?php p($_['styleUrl']); ?>">
 <div id="gonq-root"
 	data-file-id="<?php p($_['fileId']); ?>"

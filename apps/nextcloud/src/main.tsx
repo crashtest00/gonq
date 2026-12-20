@@ -1,9 +1,6 @@
 /** Entry point (index.html and the Nextcloud page template): reads the page settings from #gonq-root and renders <App/> with one Nextcloud Host. */
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@fontsource/public-sans/400.css';
-import '@fontsource/public-sans/600.css';
-import '@fontsource/jetbrains-mono/400.css';
 import './styles.css';
 import App from './App';
 import { commentAuthor } from './host/identity';
