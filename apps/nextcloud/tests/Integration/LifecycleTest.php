@@ -44,7 +44,7 @@ class LifecycleTest extends TestCase {
 	public function testSignedOutVisitorIsRedirectedToLoginAndNeverGetsTheEditor(string $base, string $webroot): void {
 		[$id] = Harness::newFile('carol', "# private\n");
 		$r = self::anonymous($base . '/index.php/apps/gonq/f/' . $id);
-		$this->assertContains($r['status'], [418], 'expected the normal login redirect, got ' . $r['status']);
+		$this->assertContains($r['status'], [302, 303], 'expected the normal login redirect, got ' . $r['status']);
 		$location = $r['headers']['location'] ?? '';
 		$this->assertMatchesRegularExpression('#^(https?://[^/]+)?' . preg_quote($webroot, '#') . '/index\.php/login\?#', $location);
 		$this->assertStringContainsString('redirect_url=', $location, 'login must send the user back to the editor page');
