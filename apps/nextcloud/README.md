@@ -29,3 +29,22 @@ Build with `npm run build -w @gonq/nextcloud` before installing. The app directo
 must include the generated `js/gonq-files-action.js` alongside `dist/assets/`.
 
 See [Markdown images and links](MARKDOWN-MEDIA.md) for the editor policy and build provenance.
+
+## Embedded comment threads
+
+Select text in a paragraph, heading or list item, or put the cursor in the block,
+then choose **Add comment**. Open a marker to inspect the thread, move the caret
+to its marker, reply, edit a message, resolve or reopen the thread, or delete it
+with confirmation. Editing a message with a different author label also asks for
+confirmation. An edit keeps the original author label and timestamp. Users with
+read-only access can inspect threads and navigate to markers. In edit mode,
+thread changes support Undo and Redo and are persisted by the document’s **Save**.
+
+New messages use the signed-in Nextcloud account’s display name captured when the
+page opens. If it is missing, blank or contains characters that would break the
+Markdown comment header, Gonq tries the account ID and then uses `Nextcloud user`.
+Author labels and message bodies are displayed as text. A body that cannot be
+stored losslessly in the existing format is rejected with an explanation.
+
+These threads live in the Markdown file. The author labels are editable document
+metadata. Nextcloud Files comments and real-time collaboration are outside this flow.

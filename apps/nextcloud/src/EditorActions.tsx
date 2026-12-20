@@ -1,4 +1,4 @@
-/** Nextcloud controls for shared formatting, history and contextual table actions, including HTTPS link insertion. */
+/** Nextcloud controls for shared formatting, history, adding comments and contextual table actions, including HTTPS link insertion. */
 import { externalUrl } from './platform/external';
 import { useRef, type RefObject } from 'react';
 import type { EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
@@ -11,9 +11,10 @@ interface EditorActionsProps {
   readOnly: boolean;
   raw: boolean;
   onRawChange(raw: boolean): void;
+  onAddComment(): void;
 }
 
-export function EditorActions({ editor, readOnly, raw, onRawChange }: EditorActionsProps) {
+export function EditorActions({ editor, readOnly, raw, onRawChange, onAddComment }: EditorActionsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   return (
@@ -24,6 +25,7 @@ export function EditorActions({ editor, readOnly, raw, onRawChange }: EditorActi
       </label>
       <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.undo()}>Undo</button>
       <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.redo()}>Redo</button>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={onAddComment}>Add comment</button>
       {FORMATS.map(({ format, label, icon: Icon }) => (
         <button
           key={format}
