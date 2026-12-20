@@ -1,0 +1,55 @@
+# Run the full Nextcloud PHPUnit suite, including LifecycleTest, independently of Jenkins.
+name: Nextcloud PHPUnit
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'apps/nextcloud/**'
+      - 'packages/editor/**'
+      - '!**/*.md'
+      - '!**/docs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.npmrc'
+      - '.github/workflows/nextcloud-phpunit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    name: Nextcloud unit and lifecycle tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build Nextcloud editor
+        run: |
+          npm ci
+          npm run build -w @gonq/nextcloud
+      - name: Install disposable Nextcloud and run PHPUnit
+        shell: bash
+        env:
+          GONQ_FETCH_PHP: '1'
+        run: |
+          # Select the runner's pinned PHP download even when the host has PHP.
+          export GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php"
+          log="$RUNNER_TEMP/nextcloud-phpunit.log"
+          if apps/nextcloud/scripts/run-tests.sh --testdox 2>&1 | tee "$log"; then
+            echo "Nextcloud PHPUnit passed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            if grep -Fxq '== running PHPUnit' "$log"; then
+              reason="PHPUnit failed"
+            else
+              reason="PHP or Nextcloud download or setup failed"
+            fi
+            echo "::error::$reason (exit $status)"
+            echo "$reason (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
