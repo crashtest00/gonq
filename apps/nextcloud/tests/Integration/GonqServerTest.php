@@ -44,6 +44,7 @@ class GonqServerTest extends TestCase {
 		$html = $page['body'];
 		$this->assertMatchesRegularExpression('#data-file-id="' . $id . '"#', $html);
 		$this->assertStringContainsString('data-user-id="alice"', $html);
+		$this->assertStringContainsString('data-display-name="alice"', $html);
 		$this->assertStringContainsString('data-file-url="' . Harness::gonqPath($id) . '"', $html);
 		$this->assertMatchesRegularExpression('#<script type="module" nonce="[^"]+" src="[^"]*/dist/assets/gonq-editor\.js[^"]*"#', $html);
 		$this->assertMatchesRegularExpression('#<link rel="stylesheet" href="[^"]*/dist/assets/gonq-editor\.css#', $html);

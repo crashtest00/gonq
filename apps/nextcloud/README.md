@@ -29,3 +29,47 @@ Build with `npm run build -w @gonq/nextcloud` before installing. The app directo
 must include the generated `js/gonq-files-action.js` alongside `dist/assets/`.
 
 See [Markdown images and links](MARKDOWN-MEDIA.md) for the editor policy and build provenance.
+
+## Embedded comment threads
+
+Select text in a paragraph, heading or list item, or put the cursor in the block,
+then choose **Add comment**. Open a marker to inspect the thread, move the caret
+to its marker, reply, edit a message, resolve or reopen the thread, or delete it
+with confirmation. Editing a message with a different author label also asks for
+confirmation. An edit keeps the original author label and timestamp. Users with
+read-only access can inspect threads and navigate to markers. In edit mode,
+thread changes support Undo and Redo and are persisted by the document’s **Save**.
+
+New messages use the signed-in Nextcloud account’s display name captured when the
+page opens. If it is missing, blank or contains characters that would break the
+Markdown comment header, Gonq tries the account ID and then uses `Nextcloud user`.
+Author labels and message bodies are displayed as text. A body that cannot be
+stored losslessly in the existing format is rejected with an explanation.
+
+These threads live in the Markdown file. The author labels are editable document
+metadata. Nextcloud Files comments and real-time collaboration are outside this flow.
+
+### Embedded thread build provenance
+
+Built Gonq 0.3.0 for Nextcloud 35.0.4 from source commit
+`9210058a4c7a6033b79f52ed263bc6b1a765283c` on base `origin/dev`
+`6f5300b552b2a6262e71f9e2a1912fa78aa9c131`. The release reference
+`v0.3.0` points to `0592bd6dff0d8da9caacc4b1fde85d53e02287a8`.
+
+Build from the repository root using Node 22.23.3 and npm 10.9.9.
+
+```sh
+npm ci
+npm run build -w @gonq/nextcloud
+find apps/nextcloud/dist apps/nextcloud/js -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+| File | SHA-256 |
+| --- | --- |
+| `package-lock.json` | `f8837dfb389914179542e92fccb616b3eb64872816d4c4c454399d8685aef429` |
+| `dist/assets/gonq-editor.js` | `b28d6eb77f109a6967ca188da85333b728e82b071f7be1344d2f8235c98b3302` |
+| `dist/assets/gonq-editor.css` | `885312ef14dd87ac2e873a3ff2ae98c954bc7c03db396ad6e97629e6e72a60dd` |
+| `js/gonq-files-action.js` | `d1d3cd2626c0efd8b6c83038ced4517481b2b077000538629b019c1a6732e0f7` |
+
+The full build-output manifest digest is
+`5ca4541bba29b823276b619ef13309706eb654a116f76b199d26f460c2c0c032`.

@@ -1,8 +1,10 @@
-/** Nextcloud document page with guarded navigation, Save, draft recovery, editing controls, Markdown media and a shared outline. */
+/** Nextcloud document page with guarded navigation, Save, draft recovery, editing controls, Markdown media, a shared outline and embedded thread editing. */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { MarkdownEditor, type EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
+import { MarkdownEditor, type EditorHandle, type ThreadRef } from '@gonq/editor/editor/MarkdownEditor';
 import type { TableTarget } from '@gonq/editor/editor/tables';
-import { parseCommentThreads, type CommentThread } from '@gonq/editor/comment-threads';
+import { appendToThread, deleteThread, editThreadMessage, parseCommentMarkers, parseCommentThreads, setThreadStatus } from '@gonq/editor/comment-threads';
+import { isCommentableAt, selectionRange, type ThreadTarget } from '@gonq/editor/model/newThread';
+import { commentBody, ThreadDialog, type ThreadAction } from './ThreadDialog';
 import { outlineOf } from '@gonq/editor/model/outline';
 import { EditorActions, TableActions } from './EditorActions';
 import { openExternal } from './platform/external';
@@ -17,21 +19,23 @@ interface Props {
   host: Host;
   fileId: string | null;
   filesUrl?: string;
+  author?: string;
 }
 
 type PendingChange = { kind: 'leave' | 'reload' | 'replace'; run(): void };
 
 const noop = () => {};
 
-export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' }: Props) {
+export default function App({ host, fileId, filesUrl = '/index.php/apps/files/', author = 'Nextcloud user' }: Props) {
   useNextcloudTheme();
   const editor = useRef<EditorHandle>(null);
-  const commentDialog = useRef<HTMLDialogElement>(null);
-  const [thread, setThread] = useState<CommentThread | null>(null);
+  const [threadSession, setThreadSession] = useState<{ ref: ThreadRef } | { target: ThreadTarget; text: string } | null>(null);
+  const selection = useRef<{ range: { from: number; to: number } | null; head: number }>({ range: null, head: 0 });
   const lock = useFileLock(fileId, host.lifecycle.acquireTabLock);
   const setEditorText = useCallback((text: string) => replaceFromSource(() => editor.current?.replaceText(text)), []);
   const doc = useGonqFile({ host, fileId, setEditorText, locked: !lock.held });
   const name = doc.file?.name ?? 'Gonq';
+  const [commentError, setCommentError] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [table, setTable] = useState<TableTarget | null>(null);
@@ -90,6 +94,49 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
     : !doc.canWrite && !doc.identityBlocked
       ? 'Read-only: you do not have permission to change this file, so Save is disabled.'
       : null;
+  const ref = threadSession && 'ref' in threadSession ? threadSession.ref : null;
+  const thread = ref ? parseCommentThreads(doc.text).filter((item) => item.id === ref.id)[ref.ordinal] : undefined;
+  const addComment = () => {
+    const { range, head } = selection.current;
+    const target = range ? selectionRange(doc.text, range.from, range.to) : isCommentableAt(doc.text, head) ? head : null;
+    if (target === null) {
+      setCommentError('Place the cursor in a paragraph, heading or list item, or select text within one of those blocks.');
+      return;
+    }
+    setCommentError(null);
+    setThreadSession({ target, text: doc.text });
+  };
+  const applyThreadAction = (action: ThreadAction) => {
+    const view = editor.current;
+    if (!view) throw new Error('The editor is unavailable.');
+    if (action.kind === 'navigate') {
+      if (!ref || !view.placeCaretAfterMarker(ref)) throw new Error('This thread has no marker.');
+      return;
+    }
+    if (!doc.canWrite) throw new Error('This document is read-only.');
+    if (action.kind === 'create') {
+      if (!threadSession || !('target' in threadSession) || threadSession.text !== doc.text) {
+        throw new Error('The document changed. Close this dialog and select the comment location again.');
+      }
+      view.createThread(threadSession.target, author, commentBody(action.body));
+      return;
+    }
+    if (!ref || !thread) throw new Error('This thread is no longer available.');
+    switch (action.kind) {
+      case 'reply':
+        view.setText(appendToThread(doc.text, ref, author, commentBody(action.body)), ref);
+        break;
+      case 'edit':
+        view.setText(editThreadMessage(doc.text, ref, commentBody(action.body), action.index), ref);
+        break;
+      case 'status':
+        view.setText(setThreadStatus(doc.text, ref, thread.status === 'resolved' ? 'open' : 'resolved'), ref);
+        break;
+      case 'delete':
+        view.setText(deleteThread(doc.text, ref), parseCommentMarkers(doc.text).get(ref.id)?.[ref.ordinal]?.from);
+        break;
+    }
+  };
   const draft = doc.draftOffer;
   const saveDisabled = !doc.canWrite || !doc.dirty || doc.saving || doc.saveUncertain;
 
@@ -108,7 +155,8 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
         <button type="button" className="nc-btn nc-btn-primary" disabled={saveDisabled} onClick={() => void doc.save()}>Save</button>
       </header>
 
-      <EditorActions editor={editor} readOnly={!doc.canWrite} raw={raw} onRawChange={setRaw} />
+      <EditorActions editor={editor} readOnly={!doc.canWrite} raw={raw} onRawChange={setRaw} onAddComment={addComment} />
+      {commentError && <p className="nc-banner nc-banner-error" role="alert">{commentError}</p>}
       {!raw && doc.canWrite && table && <TableActions editor={editor} target={table} />}
 
       {readOnlyReason && (
@@ -168,12 +216,10 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
             resolveImage={host.images.resolve}
             docPath={doc.file?.path ?? null}
             onChange={(_id, change) => doc.onChange(change.text)}
-            onSelection={noop}
+            onSelection={(range, head) => { selection.current = { range, head }; }}
             onOpenThread={(id, ordinal) => {
-              const selected = parseCommentThreads(doc.text).filter((item) => item.id === id)[ordinal];
-              if (selected) {
-                setThread(selected);
-                commentDialog.current?.showModal();
+              if (parseCommentThreads(doc.text).filter((item) => item.id === id)[ordinal]) {
+                setThreadSession({ ref: { id, ordinal } });
               }
             }}
             onTable={setTable}
@@ -206,17 +252,10 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/' 
           </>
         )}
       </dialog>
-      <dialog ref={commentDialog} className="nc-dialog" aria-labelledby="gonq-comment-title">
-        <h2 id="gonq-comment-title">Comment thread</h2>
-        {thread?.anchor && <blockquote>{thread.anchor}</blockquote>}
-        {thread?.messages.map(({ author, timestamp, body }, index) => (
-          <article key={index} className="nc-comment">
-            <strong>{author}</strong> <time dateTime={timestamp}>{new Date(timestamp).toLocaleString()}</time>
-            <p>{body}</p>
-          </article>
-        ))}
-        <form method="dialog"><button type="submit" className="nc-btn">Close</button></form>
-      </dialog>
+      {threadSession && <ThreadDialog thread={thread} author={author} canWrite={doc.canWrite && (!ref || !!thread)} onAction={applyThreadAction} onClose={() => {
+        setThreadSession(null);
+        editor.current?.focus();
+      }} />}
     </main>
   );
 }

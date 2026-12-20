@@ -87,3 +87,8 @@ html:has(body > #gonq-root), body:has(> #gonq-root) { height: 100%; margin: 0; }
   .nc-outline { width: auto; max-height: 30%; border-right: 0; border-bottom: 1px solid var(--border); }
   .nc-editor .gonq-editor .cm-content { padding-inline: var(--space-4); }
 }
+
+.nc-thread-form { margin-block: var(--space-4); }
+.nc-thread-form textarea { width: 100%; resize: vertical; }
+.nc-comment strong, .nc-dialog blockquote { overflow-wrap: anywhere; }
+#gonq-root .nc-btn-danger { color: var(--destructive); }
