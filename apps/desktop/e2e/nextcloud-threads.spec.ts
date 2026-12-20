@@ -43,7 +43,11 @@ for (const update of [true, false]) {
       await expect(thread.getByRole('button', { name: 'Delete thread' })).toHaveCount(0);
       await expect(thread.getByRole('textbox')).toHaveCount(0);
       await button('Go to marker').click();
-      await expect(page.locator('.cm-content')).toBeFocused();
+      await expect(thread).toBeHidden();
+      await expect.poll(() => page.locator('.cm-content').evaluate((element) => {
+        const content = element as HTMLElement & { cmTile: { view: { state: { selection: { main: { head: number } } } } } };
+        return content.cmTile.view.state.selection.main.head;
+      })).toBe(initial.indexOf('\n'));
       await expect(button('Add comment')).toBeDisabled();
       await expect(button('Save')).toBeDisabled();
       return;
