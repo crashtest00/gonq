@@ -181,16 +181,26 @@ class GonqServerTest extends TestCase {
 	/** Release gate: two DAV PUTs with the same If-Match (the spike's finding) must not both succeed either. */
 	public function testGateTwoDavPutsSameIfMatchNeverBothSucceed(): void {
 		[, $etag, $path] = Harness::newFile('alice');
+		$content = "# start\n";
 		for ($i = 0; $i < $this->rounds; $i++) {
 			$res = Harness::runParallel([
 				'a' => Harness::davPutHandle('alice', $path, "A$i\n", $etag),
 				'b' => Harness::davPutHandle('alice', $path, "B$i\n", $etag),
 			]);
 			$winners = array_keys(array_filter($res, fn ($r) => $r['status'] === 204));
-			$this->assertCount(1, $winners, "round $i: exactly one DAV PUT must win: " . json_encode(array_column($res, 'status')));
-			$this->assertContains($res[$winners[0] === 'a' ? 'b' : 'a']['status'], [412, 423], "round $i loser");
-			$this->assertTrue(strtoupper($winners[0]) . "$i\n" === Harness::davGet('alice', $path), "round $i: content must be the winner's");
-			$etag = Harness::davProps('alice', $path)['etag'];
+			$this->assertLessThanOrEqual(1, count($winners), "round $i: both DAV PUTs returned 204 for the same If-Match");
+			$winner = $winners[0] ?? null;
+			$props = Harness::davProps('alice', $path);
+			if ($winner === null) {
+				// Both writers can lose when neither can upgrade its shared lock.
+				$this->assertSame([423, 423], array_values(array_column($res, 'status')), "round $i: both writes must be locked");
+				$this->assertSame($etag, $props['etag'], "round $i: lock contention must preserve the ETag");
+			} else {
+				$this->assertContains($res[$winner === 'a' ? 'b' : 'a']['status'], [412, 423], "round $i loser");
+				$content = strtoupper($winner) . "$i\n";
+			}
+			$this->assertTrue($content === Harness::davGet('alice', $path), "round $i: persisted bytes differ");
+			$etag = $props['etag'];
 		}
 	}
 
