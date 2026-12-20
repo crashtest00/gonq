@@ -27,3 +27,5 @@ file activation.
 
 Build with `npm run build -w @gonq/nextcloud` before installing. The app directory
 must include the generated `js/gonq-files-action.js` alongside `dist/assets/`.
+
+See [Markdown images and links](MARKDOWN-MEDIA.md) for the editor policy and build provenance.
