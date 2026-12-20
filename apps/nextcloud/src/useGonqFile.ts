@@ -3,6 +3,8 @@
  * backend error or uncertain save into a `notice` with choices (conflict: overwrite / take the server's copy while keeping the draft / keep editing).
  * Unsaved text is never dropped: any failed save keeps the draft, and taking the server's copy re-offers the replaced text as a draft.
  */
+
+import { t } from './l10n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDocument } from '@gonq/editor/document/useDocument';
 import { normalizeEol } from '@gonq/editor/document/eol';
@@ -177,7 +179,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       throw errors.fileChanged();
     }
     if (!latest.permissions.read || !usableVersion(latest.version)) {
-      throw errors.invalidResponse('Nextcloud returned an invalid file response.');
+      throw errors.invalidResponse(t("Nextcloud returned an invalid file response."));
     }
     return latest;
   };
@@ -239,7 +241,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
       let ackVersion: string;
       try {
         const result = await files.save(snapshot.text, expected);
-        if (!usableVersion(result?.version)) throw errors.invalidResponse('Nextcloud returned an invalid save acknowledgment.');
+        if (!usableVersion(result?.version)) throw errors.invalidResponse(t("Nextcloud returned an invalid save acknowledgment."));
         ackVersion = result.version;
       } catch (error) {
         if (!errors.noticeFor(error).uncertain) throw error;
@@ -257,7 +259,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
               latest.content === (before?.content ?? snapshot.original)) {
             throw error;
           }
-          const changed = errors.conflict('The server copy differs from the save attempt.');
+          const changed = errors.conflict(t('The server copy differs from the save attempt.'));
           conflict.current = errors.noticeFor(changed).notice;
           persist();
           throw changed;
@@ -348,7 +350,7 @@ export function useGonqFile({ host, fileId, setEditorText, locked }: Options): G
     restoreDraft: () => {
       if (!draftOffer || !canWrite || locked || identityBlocked) return;
       if (draftOffer.baseVersion !== version) {
-        const changed = errors.conflict('This draft was edited from an older server version.');
+        const changed = errors.conflict(t('This draft was edited from an older server version.'));
         conflict.current = errors.noticeFor(changed).notice;
         setNotice(conflict.current);
         live.current.version = draftOffer.baseVersion;

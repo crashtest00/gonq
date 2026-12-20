@@ -1,4 +1,6 @@
 /** Validates external navigation for the Nextcloud editor and its link insertion dialog. */
+import { t } from '../l10n';
+
 export const REPO_URL = 'https://github.com/crashtest00/gonq';
 
 export function externalUrl(value: string): string | undefined {
@@ -17,6 +19,6 @@ export function opensExternallyNatively(): boolean {
 
 export async function openExternal(url: string): Promise<void> {
   const href = externalUrl(url);
-  if (!href) throw new Error('Only HTTPS links without credentials can be opened.');
+  if (!href) throw new Error(t("Only HTTPS links without credentials can be opened."));
   window.open(href, '_blank', 'noopener,noreferrer');
 }

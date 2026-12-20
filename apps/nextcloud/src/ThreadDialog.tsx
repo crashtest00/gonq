@@ -1,4 +1,5 @@
 /** Nextcloud modal for inspecting, creating and editing embedded document threads. */
+import { localDate, t } from './l10n';
 import { useEffect, useRef, useState } from 'react';
 import { createCommentThread, parseCommentThreads, serializeCommentThread, type CommentThread } from '@gonq/editor/comment-threads';
 
@@ -9,10 +10,10 @@ export type ThreadAction =
 
 export function commentBody(input: string): string {
   const body = input.replace(/\r\n?/g, '\n').trim();
-  if (!body) throw new Error('Enter a comment.');
+  if (!body) throw new Error(t("Enter a comment."));
   const [thread] = parseCommentThreads(serializeCommentThread(createCommentThread('User', body)));
   if (thread?.messages.length !== 1 || thread.messages[0].body !== body) {
-    throw new Error('This text contains a line reserved by the document comment format. Rephrase that line.');
+    throw new Error(t("This text contains a line reserved by the document comment format. Rephrase that line."));
   }
   return body;
 }
@@ -21,7 +22,7 @@ export function ThreadDialog({ thread, canWrite, author, onClose, onAction }: {
   thread?: CommentThread;
   canWrite: boolean;
   author: string;
-  onClose(): void;
+  onClose(action?: ThreadAction['kind']): void;
   onAction(action: ThreadAction): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,7 +34,13 @@ export function ThreadDialog({ thread, canWrite, author, onClose, onAction }: {
   const [error, setError] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const creating = !thread;
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    if (creating) input.current?.focus();
+    return () => element?.close();
+  }, [creating]);
   useEffect(() => { if (edit !== null) input.current?.focus(); }, [edit]);
 
   useEffect(() => {
@@ -54,16 +61,16 @@ export function ThreadDialog({ thread, canWrite, author, onClose, onAction }: {
     confirmation.current?.close();
     setPending(null);
   };
-  const close = () => {
+  const close = (action?: ThreadAction['kind']) => {
     dialog.current?.close();
-    onClose();
+    onClose(action);
   };
   const run = (action: ThreadAction) => {
     try {
       onAction(action);
-      close();
+      close(action.kind);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The comment could not be changed.');
+      setError(failure instanceof Error ? failure.message : t('The comment could not be changed.'));
     }
   };
 
@@ -73,18 +80,18 @@ export function ThreadDialog({ thread, canWrite, author, onClose, onAction }: {
         event.preventDefault();
         close();
       }}>
-        <h2 id="gonq-comment-title">{thread ? 'Comment thread' : 'Add comment'}</h2>
-        <p>Comments are stored in this document.</p>
-        {thread && <p>Status: {thread.status === 'resolved' ? 'Resolved' : 'Open'}</p>}
+        <h2 id="gonq-comment-title">{thread ? t("Comment thread") : t("Add comment")}</h2>
+        <p>{t("Comments are stored in this document.")}</p>
+        {thread && <p>{thread.status === 'resolved' ? t('Status: Resolved') : t('Status: Open')}</p>}
         {thread?.anchor && <blockquote>{thread.anchor}</blockquote>}
         {thread?.messages.map(({ author: messageAuthor, timestamp, body }, index) => (
           <article key={index} className="nc-comment">
-            <strong>{messageAuthor}</strong> <time dateTime={timestamp}>{new Date(timestamp).toLocaleString()}</time>
+            <strong>{messageAuthor}</strong> <time dateTime={timestamp}>{localDate(timestamp)}</time>
             <p>{body}</p>
-            {canWrite && <button type="button" className="nc-btn" aria-label={`Edit message ${index + 1}`} onClick={() => {
+            {canWrite && <button type="button" className="nc-btn" aria-label={t('Edit message {number}', { number: index + 1 })} onClick={() => {
               if (messageAuthor === author) editMessage(index);
               else setPending(index);
-            }}>Edit</button>}
+            }}>{t("Edit")}</button>}
           </article>
         ))}
         {canWrite && <form className="nc-thread-form" onSubmit={(event) => {
@@ -92,46 +99,46 @@ export function ThreadDialog({ thread, canWrite, author, onClose, onAction }: {
           run(edit === null ? { kind: thread ? 'reply' : 'create', body } : { kind: 'edit', index: edit, body });
         }}>
           <label className="nc-url">
-            {edit !== null ? 'Edit comment' : thread ? 'Reply' : 'Comment'}
+            {edit !== null ? t("Edit comment") : thread ? t("Reply") : t("Comment")}
             <textarea ref={input} rows={4} value={body} onChange={(event) => setBody(event.target.value)} />
           </label>
           <div className="nc-actions">
             <button type="submit" className="nc-btn nc-btn-primary" disabled={!body.trim()}>
-              {edit !== null ? 'Save message' : thread ? 'Post reply' : 'Add comment'}
+              {edit !== null ? t("Save message") : thread ? t("Post reply") : t("Add comment")}
             </button>
             {edit !== null && <button type="button" className="nc-btn" onClick={() => {
               setEdit(null);
               setBody('');
               setError('');
               input.current?.focus();
-            }}>Cancel edit</button>}
+            }}>{t("Cancel edit")}</button>}
           </div>
         </form>}
         {error && <p role="alert">{error}</p>}
         <div className="nc-actions">
-          {thread && <button type="button" className="nc-btn" onClick={() => run({ kind: 'navigate' })}>Go to marker</button>}
+          {thread && <button type="button" className="nc-btn" onClick={() => run({ kind: 'navigate' })}>{t("Go to marker")}</button>}
           {thread && canWrite && <>
-            <button type="button" className="nc-btn" onClick={() => run({ kind: 'status' })}>{thread.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>
-            <button type="button" className="nc-btn nc-btn-danger" onClick={() => setPending('delete')}>Delete thread</button>
+            <button type="button" className="nc-btn" onClick={() => run({ kind: 'status' })}>{thread.status === 'resolved' ? t("Reopen") : t("Resolve")}</button>
+            <button type="button" className="nc-btn nc-btn-danger" onClick={() => setPending('delete')}>{t("Delete thread")}</button>
           </>}
-          <button type="button" className="nc-btn" onClick={close}>Close</button>
+          <button type="button" className="nc-btn" onClick={() => close()}>{t("Close")}</button>
         </div>
       </dialog>
       <dialog ref={confirmation} className="nc-dialog" role="alertdialog" aria-labelledby="gonq-confirm-title" aria-describedby="gonq-confirm-description" onCancel={(event) => {
         event.preventDefault();
         dismissConfirmation();
       }}>
-        <h2 id="gonq-confirm-title">{pending === 'delete' ? 'Delete thread?' : 'Edit another author’s message?'}</h2>
+        <h2 id="gonq-confirm-title">{pending === 'delete' ? t("Delete thread?") : t("Edit another author’s message?")}</h2>
         <p id="gonq-confirm-description">{pending === 'delete'
-          ? 'This removes the marker and every message in the thread from the document.'
-          : <>This changes the text of a message labeled <strong>{pending !== null && thread?.messages[pending]?.author}</strong>.</>}</p>
+          ? t("This removes the marker and every message in the thread from the document.")
+          : t('This changes the text of a message labeled {author}.', { author: pending === null ? '' : thread?.messages[pending]?.author ?? '' })}</p>
         <div className="nc-actions">
-          <button ref={cancel} type="button" className="nc-btn" onClick={dismissConfirmation}>Cancel</button>
+          <button ref={cancel} type="button" className="nc-btn" onClick={dismissConfirmation}>{t("Cancel")}</button>
           <button type="button" className={pending === 'delete' ? 'nc-btn nc-btn-danger' : 'nc-btn nc-btn-primary'} disabled={!canWrite} onClick={() => {
             dismissConfirmation();
             if (pending === 'delete') run({ kind: 'delete' });
             else if (pending !== null) editMessage(pending);
-          }}>{pending === 'delete' ? 'Delete thread' : 'Edit message'}</button>
+          }}>{pending === 'delete' ? t("Delete thread") : t("Edit message")}</button>
         </div>
       </dialog>
     </>

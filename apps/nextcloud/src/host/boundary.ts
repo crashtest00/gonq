@@ -5,6 +5,7 @@
  * (host.errors.noticeFor -> the page's error banner). `createHost` assembles them; main.tsx and tests build the page from a `Host`.
  * Documented in docs/nextcloud-host-boundary.md.
  */
+import { t } from '../l10n';
 import { fetchRequestToken } from '@nextcloud/auth';
 import { ApiError, createApi, readConfig, type Api, type RemoteFile } from '../api';
 import type { FileAccess } from '@gonq/editor/document/fileAccess';
@@ -88,7 +89,7 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
   let identityChanged = false;
   const assertIdentity = (current: unknown) => {
     if (!identity.matches(current)) identityChanged = true;
-    if (identityChanged) throw new ApiError('identity-changed', 'You are now signed in as a different user.');
+    if (identityChanged) throw new ApiError('identity-changed', t("You are now signed in as a different user."));
   };
   const checkFailure = (error: unknown): never => {
     if (error instanceof ApiError && error.kind === 'identity-changed') identityChanged = true;
@@ -162,8 +163,8 @@ export function createHost(api: Api, currentUser: () => unknown = () => api.open
     },
     errors: {
       noFileChosen: () => ({ kind: 'gone', message: 'No file was chosen. Use Open in Gonq from the Files app.' }),
-      readOnly: () => new ApiError('permission', 'You have read-only access to this file now.'),
-      fileChanged: () => new ApiError('not-found', 'The opened file was moved or replaced.'),
+      readOnly: () => new ApiError('permission', t("You have read-only access to this file now.")),
+      fileChanged: () => new ApiError('not-found', t("The opened file was moved or replaced.")),
       invalidResponse: (message) => new ApiError('server', message),
       conflict: (message) => new ApiError('conflict', message),
       noticeFor,

@@ -3,6 +3,7 @@
  * settings from the root element, the URL and Nextcloud's request token), createApi (validated document and image responses and save acknowledgments for one file ID) and ApiError,
  * whose `kind` the host maps to its banners: conflict, permission, not-found, identity-changed, unauthenticated, network, server.
  */
+import { t } from './l10n';
 import { assertRelativeImage, rasterDataUrl } from './platform/images';
 import { sameUser } from './host/identity';
 
@@ -68,15 +69,15 @@ function assertSameUser(opened: string, current: unknown): void {
 }
 
 const MESSAGES: Record<ApiErrorKind, string> = {
-  conflict: 'The file changed on the server since you opened it.',
-  permission: 'You no longer have permission to do that with this file.',
-  'not-found': 'The file was moved or deleted.',
-  'identity-changed': 'You are now signed in as a different user.',
-  unauthenticated: 'You are signed out of Nextcloud.',
-  network: 'Could not reach Nextcloud.',
-  locked: 'The file is being written by someone else. Try saving again in a moment.',
-  unavailable: 'The Nextcloud server is unavailable.',
-  server: 'Nextcloud reported an error.',
+  conflict: t("The file changed on the server since you opened it."),
+  permission: t("You no longer have permission to do that with this file."),
+  'not-found': t("The file was moved or deleted."),
+  'identity-changed': t("You are now signed in as a different user."),
+  unauthenticated: t("You are signed out of Nextcloud."),
+  network: t("Could not reach Nextcloud."),
+  locked: t("The file is being written by someone else. Try saving again in a moment."),
+  unavailable: t("The Nextcloud server is unavailable."),
+  server: t("Nextcloud reported an error."),
 };
 
 /** The backend's error body: `{code, message, ...}`; a 409 carries `current` (the file as it is now). */
@@ -161,7 +162,7 @@ export function createApi(
   }
   const validateRoute = () => {
     if (!cfg.fileId || !/^[1-9][0-9]*$/.test(cfg.fileId) || !Number.isSafeInteger(Number(cfg.fileId))) {
-      throw new ApiError('not-found', 'Invalid Nextcloud file ID. Open the file from the Files app.');
+      throw new ApiError('not-found', t("Invalid Nextcloud file ID. Open the file from the Files app."));
     }
     if (!openedUser) throw new ApiError('unauthenticated', MESSAGES.unauthenticated);
   };
@@ -172,15 +173,15 @@ export function createApi(
       const readUrl = new URL(url, location.href);
       readUrl.searchParams.set('expectedUser', openedUser);
       const f = await call<Omit<RemoteFile, 'fileId'> & { fileId: number | string }>({ method: 'GET', cache: 'no-store' }, readUrl.href);
-      if (!f || typeof f !== 'object') throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+      if (!f || typeof f !== 'object') throw new ApiError('server', t("Nextcloud returned an invalid file response."));
       if (f.userId !== openedUser) throw new ApiError('identity-changed', MESSAGES['identity-changed']);
       if (!matchesFileId(f.fileId, cfg.fileId) || typeof f.name !== 'string' || typeof f.path !== 'string' ||
           typeof f.content !== 'string' || !usableVersion(f.version) ||
           typeof f.permissions?.read !== 'boolean' || typeof f.permissions.update !== 'boolean') {
-        throw new ApiError('server', 'Nextcloud returned an invalid file response.');
+        throw new ApiError('server', t("Nextcloud returned an invalid file response."));
       }
       if (!f.permissions.read) throw new ApiError('permission', MESSAGES.permission);
-      if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', 'The file was renamed or moved. Reopen it from Files at its new location.');
+      if (openedPath !== null && openedPath !== f.path) throw new ApiError('not-found', t("The file was renamed or moved. Reopen it from Files at its new location."));
       openedPath = f.path;
       return { ...f, fileId: String(f.fileId) };
     },
@@ -188,34 +189,34 @@ export function createApi(
       validateRoute();
       assertRelativeImage(src);
       if (!openedPath || path !== openedPath) {
-        throw new Error('Reopen this document from Nextcloud Files to display its images.');
+        throw new Error(t("Reopen this document from Nextcloud Files to display its images."));
       }
       const imageUrl = new URL(url, location.href);
-      if (imageUrl.origin !== location.origin) throw new Error('Invalid Nextcloud image endpoint.');
+      if (imageUrl.origin !== location.origin) throw new Error(t("Invalid Nextcloud image endpoint."));
       imageUrl.pathname += '/image';
       imageUrl.search = new URLSearchParams({ expectedUser: openedUser, path, src }).toString();
       const requestImage = async (mayRefresh: boolean): Promise<string> => {
         const response = await fetchImpl(imageUrl.href, {
           credentials: 'same-origin', redirect: 'error', cache: 'no-store',
           headers: { requesttoken: requestToken, 'OCS-APIRequest': 'true' },
-        }).catch(() => { throw new Error('Could not load the image from Nextcloud.'); });
+        }).catch(() => { throw new Error(t("Could not load the image from Nextcloud.")); });
         if (response.ok) return rasterDataUrl(response);
         const body = (await response.json().catch(() => null) ?? {}) as ErrorBody;
         if (await refreshToken(response.status, body, mayRefresh)) return requestImage(false);
         assertSameUser(openedUser, body.userId);
         if (body.code === 'account_mismatch') throw new ApiError('identity-changed', MESSAGES['identity-changed']);
         if (body.code === 'identity_changed') {
-          throw new ApiError('not-found', 'The document moved. Reopen it from Files to display its images.');
+          throw new ApiError('not-found', t("The document moved. Reopen it from Files to display its images."));
         }
         const reasons: Record<number, string> = {
-          400: 'This relative image path is unsupported.',
-          401: 'Sign in to Nextcloud to display this image.',
-          403: 'You do not have permission to view this image.',
-          404: 'This image could not be found.',
-          413: 'This image exceeds Nextcloud’s 5 MiB limit.',
-          415: 'This image type is unsupported or its contents do not match its type.',
+          400: t("This relative image path is unsupported."),
+          401: t("Sign in to Nextcloud to display this image."),
+          403: t("You do not have permission to view this image."),
+          404: t("This image could not be found."),
+          413: t("This image exceeds Nextcloud’s 5 MiB limit."),
+          415: t("This image type is unsupported or its contents do not match its type."),
         };
-        throw new Error(reasons[response.status] ?? 'Nextcloud could not display this image.');
+        throw new Error(reasons[response.status] ?? t("Nextcloud could not display this image."));
       };
       return requestImage(true);
     },
@@ -228,7 +229,7 @@ export function createApi(
         body: JSON.stringify({ content, expectedVersion, path: openedPath, expectedUser: openedUser }),
       });
       if (!ack || !matchesFileId(ack.fileId, cfg.fileId) || !usableVersion(ack.version)) {
-        throw new ApiError('server', 'Nextcloud returned an invalid save acknowledgment.');
+        throw new ApiError('server', t("Nextcloud returned an invalid save acknowledgment."));
       }
       assertSameUser(openedUser, ack.userId);
       return { version: ack.version };

@@ -1,5 +1,6 @@
 /** Nextcloud controls for shared formatting, history, adding comments and contextual table actions, including HTTPS link insertion. */
 import { externalUrl } from './platform/external';
+import { t } from './l10n';
 import { useRef, type RefObject } from 'react';
 import type { EditorHandle } from '@gonq/editor/editor/MarkdownEditor';
 import { FORMATS } from '@gonq/editor/editor/formatTools';
@@ -11,28 +12,28 @@ interface EditorActionsProps {
   readOnly: boolean;
   raw: boolean;
   onRawChange(raw: boolean): void;
-  onAddComment(): void;
+  onAddComment(trigger: HTMLButtonElement): void;
 }
 
 export function EditorActions({ editor, readOnly, raw, onRawChange, onAddComment }: EditorActionsProps) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   return (
-    <div className="nc-controls" role="group" aria-label="Editor controls">
+    <div className="nc-controls" role="group" aria-label={t("Editor controls")}>
       <label className="nc-mode">
         <input type="checkbox" role="switch" checked={raw} onChange={(event) => onRawChange(event.target.checked)} />
-        Raw Markdown
+        {t("Raw Markdown")}
       </label>
-      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.undo()}>Undo</button>
-      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.redo()}>Redo</button>
-      <button type="button" className="nc-btn" disabled={readOnly} onClick={onAddComment}>Add comment</button>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.undo()}>{t("Undo")}</button>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={() => editor.current?.redo()}>{t("Redo")}</button>
+      <button type="button" className="nc-btn" disabled={readOnly} onClick={(event) => onAddComment(event.currentTarget)}>{t("Add comment")}</button>
       {FORMATS.map(({ format, label, icon: Icon }) => (
         <button
           key={format}
           type="button"
           className="nc-btn nc-icon"
-          title={label}
-          aria-label={label}
+          title={t(label)}
+          aria-label={t(label)}
           disabled={readOnly}
           onClick={() => {
             if (format === 'link') dialog.current?.showModal();
@@ -59,18 +60,18 @@ export function EditorActions({ editor, readOnly, raw, onRawChange, onAddComment
           const href = externalUrl(url);
           const input = event.currentTarget.elements.namedItem('url') as HTMLInputElement;
           if (!href) {
-            input.setCustomValidity('Enter an HTTPS URL without credentials.');
+            input.setCustomValidity(t("Enter an HTTPS URL without credentials."));
             input.reportValidity();
             return;
           }
           dialog.current?.close();
           editor.current?.format('link', href.replace(/[(]/g, '%28').replace(/[)]/g, '%29'));
         }}>
-          <h2 id="gonq-link-title">Insert link</h2>
-          <label className="nc-url">URL <input name="url" type="url" required onInput={(event) => event.currentTarget.setCustomValidity('')} /></label>
+          <h2 id="gonq-link-title">{t("Insert link")}</h2>
+          <label className="nc-url">{t("URL")} <input name="url" type="url" required onInput={(event) => event.currentTarget.setCustomValidity('')} /></label>
           <div className="nc-actions">
-            <button type="button" className="nc-btn" onClick={() => dialog.current?.close()}>Cancel</button>
-            <button type="submit" className="nc-btn nc-btn-primary" disabled={readOnly}>Insert</button>
+            <button type="button" className="nc-btn" onClick={() => dialog.current?.close()}>{t("Cancel")}</button>
+            <button type="submit" className="nc-btn nc-btn-primary" disabled={readOnly}>{t("Insert")}</button>
           </div>
         </form>
       </dialog>
@@ -83,7 +84,7 @@ export function TableActions({ editor, target }: { editor: RefObject<EditorHandl
     <div
       className="nc-controls"
       role="group"
-      aria-label="Table actions"
+      aria-label={t("Table actions")}
       data-table-toolbar
       onBlur={(event) => {
         const next = event.relatedTarget;
@@ -97,8 +98,8 @@ export function TableActions({ editor, target }: { editor: RefObject<EditorHandl
           key={op}
           className="nc-btn nc-icon"
           type="button"
-          aria-label={label}
-          title={label}
+          aria-label={t(label)}
+          title={t(label)}
           aria-pressed={op === 'left' || op === 'center' || op === 'right' ? target.align === op : undefined}
           disabled={target.disabled.includes(op)}
           onMouseDown={(event) => event.preventDefault()}

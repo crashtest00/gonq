@@ -1,4 +1,5 @@
-/** Applies the Nextcloud read-only policy at the shared editor's transaction boundary. */
+/** Applies Nextcloud read-only policy and supplies localized CodeMirror interface phrases. */
+import { t } from '../l10n';
 import { EditorState, type Extension } from '@codemirror/state';
 import { createEditorState as createSharedEditorState } from '@gonq/editor/editor/extensions';
 
@@ -23,5 +24,25 @@ const readOnlyGuard = EditorState.changeFilter.of((transaction) => (
 ));
 
 export function createEditorState(text: string, raw: boolean, extra: Extension, readOnly: boolean): EditorState {
-  return createSharedEditorState(text, raw, [extra, readOnlyGuard], readOnly);
+  const phrases = EditorState.phrases.of({
+    Find: t('Find'),
+    Replace: t('Replace'),
+    next: t('next'),
+    previous: t('previous'),
+    all: t('all'),
+    'match case': t('match case'),
+    regexp: t('regexp'),
+    'by word': t('by word'),
+    replace: t('replace'),
+    'replace all': t('replace all'),
+    close: t('close'),
+    'current match': t('current match'),
+    'on line': t('on line'),
+    'replaced match on line $': t('replaced match on line $'),
+    'replaced $ matches': t('replaced $ matches'),
+    'Go to line': t('Go to line'),
+    go: t('go'),
+    'Control character': t('Control character'),
+  });
+  return createSharedEditorState(text, raw, [extra, readOnlyGuard, phrases], readOnly);
 }
