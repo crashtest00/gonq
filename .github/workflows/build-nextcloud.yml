@@ -1,0 +1,74 @@
+# Build a development archive and exercise it on an isolated Nextcloud server.
+name: Nextcloud development archive
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE_SHA: ${{ inputs.sha }}
+    steps:
+      - name: Validate SHA before checkout
+        shell: bash
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Verify checkout
+        shell: bash
+        run: |
+          [[ "$(git rev-parse HEAD)" == "${SOURCE_SHA,,}" ]]
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libxml2-utils
+          npm ci -w @gonq/nextcloud -w @gonq/editor
+          npm run versions:check
+          npm test -w @gonq/nextcloud
+      - name: Compare two builds and test verification
+        working-directory: apps/nextcloud
+        run: |
+          npm run package
+          cp artifacts/*.tar.gz "$RUNNER_TEMP/first.tar.gz"
+          npm run package
+          cmp "$RUNNER_TEMP/first.tar.gz" artifacts/*.tar.gz
+          python3 scripts/test-package.py
+          npm run verify
+      - name: Install archive and run server and concurrency tests
+        working-directory: apps/nextcloud
+        env:
+          GONQ_FETCH_PHP: '1'
+        run: |
+          export GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php"
+          export GONQ_ARCHIVE="$PWD/artifacts/gonq-nextcloud-0.3.0.tar.gz"
+          scripts/run-tests.sh
+      - name: Record development evidence
+        working-directory: apps/nextcloud/artifacts
+        run: |
+          sha256sum -c *.sha256
+          {
+            echo "Source $(git rev-parse HEAD)"
+            cat *.sha256
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          } | tee evidence.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gonq-nextcloud-dev-${{ inputs.sha }}
+          path: |
+            apps/nextcloud/artifacts/*.tar.gz
+            apps/nextcloud/artifacts/*.sha256
+            apps/nextcloud/artifacts/evidence.txt
+          if-no-files-found: error

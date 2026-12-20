@@ -73,3 +73,33 @@ find apps/nextcloud/dist apps/nextcloud/js -type f -print0 | LC_ALL=C sort -z | 
 
 The full build-output manifest digest is
 `5ca4541bba29b823276b619ef13309706eb654a116f76b199d26f460c2c0c032`.
+
+## NC-13 development archive
+
+From a clean checkout on Linux with Node 24, Python 3 and xmllint
+(libxml2-utils), run the following from the repository root.
+
+```sh
+npm ci -w @gonq/nextcloud -w @gonq/editor
+npm run versions:check
+cd apps/nextcloud
+npm run package
+npm run verify
+export GONQ_ARCHIVE="$PWD/artifacts/gonq-nextcloud-0.3.0.tar.gz"
+GONQ_FETCH_PHP=1 GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php" scripts/run-tests.sh
+```
+
+Verification compares the entire gzip stream and checksum with a canonical
+rebuild from the current production files on the same toolchain. The manifest
+includes both browser bundles, local fonts and their licenses. PHP uses the
+server's APIs and has no Composer dependencies. Update the manifest when
+adding runtime files. The schema in scripts/info.xsd is a snapshot of
+https://apps.nextcloud.com/schema/apps/info.xsd. The app license follows the
+AGPL declaration in info.xml.
+
+The server harness installs the verified archive in a fresh Nextcloud 35.0.4
+SQLite instance with PHP 8.3.30. Test hooks install separately. Only pass a
+trusted locally verified archive. The manual build-nextcloud workflow also
+compares two builds and uploads the archive, checksum and source/run evidence
+for development. Jenkins owns dispatch. Publication requires NC-12 and
+separate NC-15 approval.
