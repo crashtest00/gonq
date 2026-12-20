@@ -186,8 +186,10 @@ class GonqServerTest extends TestCase {
 				'a' => Harness::davPutHandle('alice', $path, "A$i\n", $etag),
 				'b' => Harness::davPutHandle('alice', $path, "B$i\n", $etag),
 			]);
-			$ok = array_filter($res, fn ($r) => $r['status'] === 204);
-			$this->assertLessThanOrEqual(1, count($ok), "round $i: both DAV PUTs returned 204 for the same If-Match");
+			$winners = array_keys(array_filter($res, fn ($r) => $r['status'] === 204));
+			$this->assertCount(1, $winners, "round $i: exactly one DAV PUT must win: " . json_encode(array_column($res, 'status')));
+			$this->assertContains($res[$winners[0] === 'a' ? 'b' : 'a']['status'], [412, 423], "round $i loser");
+			$this->assertTrue(strtoupper($winners[0]) . "$i\n" === Harness::davGet('alice', $path), "round $i: content must be the winner's");
 			$etag = Harness::davProps('alice', $path)['etag'];
 		}
 	}
