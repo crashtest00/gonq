@@ -18,6 +18,8 @@ permissions:
 
 jobs:
   phpunit:
+    outputs:
+      lifecycle: ${{ steps.results.outputs.lifecycle }}
     name: Nextcloud unit and lifecycle tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -40,7 +42,7 @@ jobs:
           # Select the runner's pinned PHP download even when the host has PHP.
           export GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php"
           log="$RUNNER_TEMP/nextcloud-phpunit.log"
-          if apps/nextcloud/scripts/run-tests.sh --testdox 2>&1 | tee "$log"; then
+          if apps/nextcloud/scripts/run-tests.sh --testdox --log-junit "$RUNNER_TEMP/phpunit.xml" 2>&1 | tee "$log"; then
             echo "Nextcloud PHPUnit passed" >> "$GITHUB_STEP_SUMMARY"
           else
             status=$?
@@ -53,3 +55,32 @@ jobs:
             echo "$reason (exit $status)" >> "$GITHUB_STEP_SUMMARY"
             exit "$status"
           fi
+      - name: Read lifecycle results from the full suite
+        id: results
+        if: always()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "phpunit.xml"
+          if report.exists():
+              cases = [case for case in ET.parse(report).iter("testcase")
+                       if case.get("class", "").endswith("\\LifecycleTest")]
+              if not cases:
+                  raise SystemExit("LifecycleTest missing from PHPUnit report")
+              passed = all(case.find(tag) is None for case in cases
+                           for tag in ("failure", "error", "skipped"))
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print(f"lifecycle={'passed' if passed else 'failed'}", file=output)
+
+  lifecycle:
+    name: Nextcloud LifecycleTest
+    needs: phpunit
+    if: always() && needs.phpunit.outputs.lifecycle != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check LifecycleTest result
+        run: test "${{ needs.phpunit.outputs.lifecycle }}" = passed

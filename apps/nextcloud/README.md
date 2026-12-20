@@ -14,7 +14,7 @@ App id `gonq`, version 0.3.0, Nextcloud 35.0.4 only. The PHP app serves two brow
 
 Tests (the DAV-vs-Gonq "Gate" tests are the release gate): `scripts/run-tests.sh` (`--unit-only` for unit tests only; `GONQ_FETCH_PHP=1` downloads a static PHP 8.3).
 
-On pull requests to `dev`, the independent Nextcloud PHPUnit check has a 25-minute limit including downloads and the editor build. It runs for app or shared editor changes, root npm inputs and the check itself. Markdown and docs directories are excluded. The full suite includes `tests/Integration/LifecycleTest.php`. Check the job summary for setup versus PHPUnit failures.
+On pull requests to `dev`, the independent Nextcloud PHPUnit check has a 25-minute limit including downloads and the editor build. It runs for app or shared editor changes, root npm inputs and the check itself. Markdown and docs directories are excluded. The full suite includes `tests/Integration/LifecycleTest.php`. The separate LifecycleTest check reads the same PHPUnit report (up to two additional minutes) and can pass while other tests fail the full check. Check the job summary for setup versus PHPUnit failures.
 
 Local development instance (install, enable/disable, rebuild, subdirectory): [docs/nextcloud-dev.md](../../docs/nextcloud-dev.md), `scripts/dev.sh`.
 
