@@ -16,7 +16,9 @@
 	<namespace>Gonq</namespace>
 	<category>files</category>
 	<category>office</category>
+	<bugs>https://github.com/crashtest00/gonq/issues</bugs>
 	<dependencies>
+		<php min-version="8.3.30" max-version="8.3.30"/>
 		<nextcloud min-version="35.0.4" max-version="35.0.4"/>
 	</dependencies>
 </info>

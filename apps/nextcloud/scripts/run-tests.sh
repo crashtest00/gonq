@@ -6,6 +6,7 @@
 #
 # Needs: bash, curl, unzip, sha256sum and PHP >= 8.3 (with pdo_sqlite, curl, gd, zip, mbstring, dom, xml, openssl).
 # Uses `php` from PATH, or $GONQ_PHP. With GONQ_FETCH_PHP=1 a static PHP 8.3 CLI is downloaded when none is usable.
+# GONQ_ARCHIVE selects a locally verified tarball instead of copying the source tree.
 # Env: GONQ_CACHE_DIR (downloads, default ~/.cache/gonq-nextcloud), GONQ_PORT (default 8089; the same instance is also
 # served under the URL subdirectory /cloud on GONQ_PORT+1), GONQ_RACE_ROUNDS
 # (rounds of each randomized race, default 15), GONQ_KEEP=1 (keep the work dir and server for debugging).
@@ -40,11 +41,15 @@ if ! php_ok "$(command -v "$PHP" || true)"; then
       mkdir -p "$CACHE/php"; curl -fsSL "$STATIC_PHP_URL" | tar xz -C "$CACHE/php"
     fi
     PHP="$CACHE/php/php"
+    echo "d2d034ea9c98f3f978f11741250521372be9bc7337ab3e07dd060a2032160637  $PHP" | sha256sum -c -
   else
     echo "PHP >= 8.3 not found (set GONQ_PHP, or GONQ_FETCH_PHP=1 to download a static CLI)" >&2; exit 2
   fi
 fi
 PHP="$(command -v "$PHP")"
+if [[ -n "${GONQ_ARCHIVE:-}" ]]; then
+  "$PHP" -r 'echo PHP_VERSION, PHP_EOL; exit(PHP_VERSION === "8.3.30" ? 0 : 1);'
+fi
 export GONQ_PHP="$PHP"
 
 fetch "$PHPUNIT_URL" "$PHPUNIT_SHA256" "$CACHE/phpunit.phar"
@@ -75,8 +80,12 @@ if [ "$UNIT_ONLY" = 0 ]; then
   echo "== installing (SQLite)"
   mkdir -p "$WORK/empty" "$WORK/data" "$NEXTCLOUD_ROOT/custom_apps"
   occ maintenance:install --database sqlite --admin-user admin --admin-pass "$ADMIN_PASS" --data-dir "$WORK/data" >/dev/null
-  [ -f "$APP_DIR/dist/assets/gonq-editor.js" ] || { echo "build the editor first: npm run build -w @gonq/nextcloud" >&2; exit 2; }
-  cp -r "$APP_DIR" "$NEXTCLOUD_ROOT/custom_apps/gonq"
+  if [[ -n "${GONQ_ARCHIVE:-}" ]]; then
+    tar -xzf "$GONQ_ARCHIVE" -C "$NEXTCLOUD_ROOT/custom_apps"
+  else
+    [ -f "$APP_DIR/dist/assets/gonq-editor.js" ] || { echo "build the editor first" >&2; exit 2; }
+    cp -r "$APP_DIR" "$NEXTCLOUD_ROOT/custom_apps/gonq"
+  fi
   cp -r "$APP_DIR/tests/Integration/gonq_testhooks" "$NEXTCLOUD_ROOT/custom_apps/gonq_testhooks"
   cat > "$NEXTCLOUD_ROOT/config/gonq-test.config.php" <<PHPCFG
 <?php
