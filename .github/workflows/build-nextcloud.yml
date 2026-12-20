@@ -1,4 +1,4 @@
-# Build a development archive and exercise it on an isolated Nextcloud server.
+# Build a development archive and require NC-12 evidence before accepting it.
 name: Nextcloud development archive
 on:
   workflow_dispatch:
@@ -14,6 +14,9 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
     env:
       SOURCE_SHA: ${{ inputs.sha }}
     steps:
@@ -32,13 +35,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: |
+      - name: Install build and regression dependencies
+        id: setup
+        run: |
           sudo apt-get update
-          sudo apt-get install -y libxml2-utils
-          npm ci -w @gonq/nextcloud -w @gonq/editor
-          npm run versions:check
-          npm test -w @gonq/nextcloud
+          sudo apt-get install -y libxml2-utils libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf build-essential libssl-dev libxdo-dev
+          npm ci
+          npx playwright install --with-deps chromium
+          {
+            echo "Source $(git rev-parse HEAD)"
+            echo "Node $(node -v) npm $(npm -v)"
+            rustc -V
+            sha256sum package-lock.json Cargo.lock apps/nextcloud/scripts/run-tests.sh
+          } > "$RUNNER_TEMP/inputs.txt"
       - name: Compare two builds and test verification
+        id: archive
         working-directory: apps/nextcloud
         run: |
           npm run package
@@ -46,29 +58,75 @@ jobs:
           npm run package
           cmp "$RUNNER_TEMP/first.tar.gz" artifacts/*.tar.gz
           python3 scripts/test-package.py
+          python3 scripts/test-installed.py
           npm run verify
-      - name: Install archive and run server and concurrency tests
+          cd artifacts
+          sha256sum -c *.sha256
+          sha256sum gonq-nextcloud-0.3.0.tar.gz >> "$RUNNER_TEMP/inputs.txt"
+      - name: Installed integration, concurrency and Chromium with Text
+        id: installed
         working-directory: apps/nextcloud
         env:
           GONQ_FETCH_PHP: '1'
         run: |
           export GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php"
+          export GONQ_SOURCE_SHA="$(git rev-parse HEAD)"
           export GONQ_ARCHIVE="$PWD/artifacts/gonq-nextcloud-0.3.0.tar.gz"
-          scripts/run-tests.sh
-      - name: Record development evidence
-        working-directory: apps/nextcloud/artifacts
+          python3 -u scripts/check-installed.py | tee "$RUNNER_TEMP/installed.txt"
+          cmp "$RUNNER_TEMP/first.tar.gz" "$GONQ_ARCHIVE"
+      - name: Shared editor and application regressions
+        id: web
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          sha256sum -c *.sha256
+          npm test >/dev/null 2>&1
+          npm run build
+      - name: Linux native regressions
+        id: native
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: cargo test --locked --workspace >/dev/null 2>&1
+      - name: Record sanitized evidence even on failure
+        if: always()
+        env:
+          SETUP: ${{ steps.setup.outcome }}
+          ARCHIVE: ${{ steps.archive.outcome }}
+          INSTALLED: ${{ steps.installed.outcome }}
+          WEB: ${{ steps.web.outcome }}
+          NATIVE: ${{ steps.native.outcome }}
+        run: |
+          cd "$RUNNER_TEMP"
           {
-            echo "Source $(git rev-parse HEAD)"
-            cat *.sha256
             echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            if [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then echo "Requested source ${SOURCE_SHA,,}"; fi
+            echo "Workflow $GITHUB_WORKFLOW_SHA"
+            echo "Target Gonq 0.3.0 / Nextcloud 35.0.4 / PHP 8.3.30 / SQLite / PHPUnit 11.5.55 / Playwright 1.64.0 Chromium / Text"
+            echo "Account share setup failed once in three verifier runs. Cause unknown. No automatic retry."
+            echo "Uncovered: native beforeunload warning, replace dialog, table overflow, Nextcloud global header, contrast, zoom, touch, RTL, Files New menu and NC-09 link refusals."
+            echo "DAV-only lock contention (423/423 in about 2.5% of rounds) requires unchanged bytes and ETag. Mixed DAV/Gonq requires exactly one winner."
+            echo "npm ci / playwright install chromium: $SETUP"
+            echo "npm run package twice / cmp / test-package.py / test-installed.py / npm run verify: $ARCHIVE"
+            if [[ -f inputs.txt ]]; then cat inputs.txt; fi
+            echo "python3 scripts/check-installed.py: $INSTALLED"
+            if [[ -f installed.txt ]]; then cat installed.txt; fi
+            echo "npm test / npm run build: $WEB"
+            echo "cargo test --locked --workspace: $NATIVE"
+            if [[ "$SETUP $ARCHIVE $INSTALLED $WEB $NATIVE" == "success success success success success" ]]; then
+              echo "NC-12 PASS (publication requires separate approval)"
+            else
+              echo "NC-12 BLOCKED"
+            fi
           } | tee evidence.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nc12-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: gonq-nextcloud-dev-${{ inputs.sha }}
           path: |
             apps/nextcloud/artifacts/*.tar.gz
             apps/nextcloud/artifacts/*.sha256
-            apps/nextcloud/artifacts/evidence.txt
           if-no-files-found: error

@@ -3,6 +3,7 @@
 # and a test-only helper app, and runs the PHPUnit unit + integration suites against it. CI entry point:
 #
 #   apps/nextcloud/scripts/run-tests.sh [--unit-only] [phpunit args...]
+#   --installed-browser runs explicit Chromium acceptance instead, on a fresh archive install.
 #
 # Needs: bash, curl, unzip, sha256sum and PHP >= 8.3 (with pdo_sqlite, curl, gd, zip, mbstring, dom, xml, openssl).
 # Uses `php` from PATH, or $GONQ_PHP. With GONQ_FETCH_PHP=1 a static PHP 8.3 CLI is downloaded when none is usable.
@@ -23,6 +24,11 @@ STATIC_PHP_URL=https://dl.static-php.dev/static-php-cli/common/php-8.3.30-cli-li
 CACHE="${GONQ_CACHE_DIR:-$HOME/.cache/gonq-nextcloud}"
 PORT="${GONQ_PORT:-8089}"
 UNIT_ONLY=0
+BROWSER_ONLY=0
+if [ "${1:-}" = "--installed-browser" ]; then
+  : "${GONQ_ARCHIVE:?verified archive required}"
+  BROWSER_ONLY=1
+fi
 if [ "${1:-}" = "--unit-only" ]; then UNIT_ONLY=1; shift; fi
 mkdir -p "$CACHE"
 
@@ -81,6 +87,9 @@ if [ "$UNIT_ONLY" = 0 ]; then
   mkdir -p "$WORK/empty" "$WORK/data" "$NEXTCLOUD_ROOT/custom_apps"
   occ maintenance:install --database sqlite --admin-user admin --admin-pass "$ADMIN_PASS" --data-dir "$WORK/data" >/dev/null
   if [[ -n "${GONQ_ARCHIVE:-}" ]]; then
+    if [[ -n "${GONQ_ARCHIVE_SHA256:-}" ]]; then
+      echo "$GONQ_ARCHIVE_SHA256  $GONQ_ARCHIVE" | sha256sum -c -
+    fi
     tar -xzf "$GONQ_ARCHIVE" -C "$NEXTCLOUD_ROOT/custom_apps"
   else
     [ -f "$APP_DIR/dist/assets/gonq-editor.js" ] || { echo "build the editor first" >&2; exit 2; }
@@ -106,7 +115,21 @@ if [ "$UNIT_ONLY" = 0 ]; then
 PHPCFG
   sed -i "/memcache.local/d" "$NEXTCLOUD_ROOT/config/gonq-test.config.php"  # DB locking, as on a default install
   occ app:enable gonq
-  occ app:enable gonq_testhooks
+  if [ "$BROWSER_ONLY" = 1 ]; then
+    occ app:disable firstrunwizard
+    occ app:enable text
+    occ config:system:set default_language --value=en
+    export GONQ_OWNER=author GONQ_READER=reviewer
+    GONQ_OWNER_PASS="$(openssl rand -hex 24)"
+    GONQ_READER_PASS="$(openssl rand -hex 24)"
+    export GONQ_OWNER_PASS GONQ_READER_PASS
+    OC_PASS="$GONQ_OWNER_PASS" occ user:add --password-from-env "$GONQ_OWNER"
+    OC_PASS="$GONQ_READER_PASS" occ user:add --password-from-env "$GONQ_READER"
+    echo "Text $(occ config:app:get text installed_version)"
+    "$PHP" -r 'echo "SQLite ", SQLite3::version()["versionString"], PHP_EOL;'
+  else
+    occ app:enable gonq_testhooks
+  fi
 
   echo "== starting server on $GONQ_URL"
   (cd "$NEXTCLOUD_ROOT" && PHP_CLI_SERVER_WORKERS=8 exec "$PHP" -d memory_limit=512M -S "127.0.0.1:$PORT" -t . >"$WORK/server.log" 2>&1) &
@@ -124,6 +147,13 @@ PHPCFG
   done
   curl -fs "$GONQ_SUBDIR_URL/status.php" >/dev/null || { echo "subdirectory server did not come up" >&2; cat "$WORK/server-subdir.log" >&2; exit 1; }
   curl -fs "$GONQ_URL/status.php" | grep -q "\"version\":\"$NC_VERSION" || { echo "server did not come up" >&2; cat "$WORK/server.log" >&2; exit 1; }
+fi
+
+if [ "$BROWSER_ONLY" = 1 ]; then
+  export GONQ_URL="$GONQ_URL/"
+  export GONQ_PHP_VERSION="$("$PHP" -r 'echo PHP_VERSION;')"
+  node "$HERE/browser-acceptance.cjs"
+  exit 0
 fi
 
 echo "== running PHPUnit"
