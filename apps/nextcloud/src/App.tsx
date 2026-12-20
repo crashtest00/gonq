@@ -276,7 +276,7 @@ export default function App({ host, fileId, filesUrl = '/index.php/apps/files/',
         setThreadSession(null);
         const trigger = threadTrigger.current;
         requestAnimationFrame(() => {
-          if (action !== 'navigate' && trigger?.isConnected) trigger.focus();
+          if (!action && trigger?.isConnected) trigger.focus();
           else editor.current?.focus();
         });
       }} />}
