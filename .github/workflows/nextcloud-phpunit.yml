@@ -1,0 +1,86 @@
+# Run the full Nextcloud PHPUnit suite, including LifecycleTest, independently of Jenkins.
+name: Nextcloud PHPUnit
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'apps/nextcloud/**'
+      - 'packages/editor/**'
+      - '!**/*.md'
+      - '!**/docs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.npmrc'
+      - '.github/workflows/nextcloud-phpunit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  phpunit:
+    outputs:
+      lifecycle: ${{ steps.results.outputs.lifecycle }}
+    name: Nextcloud unit and lifecycle tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build Nextcloud editor
+        run: |
+          npm ci
+          npm run build -w @gonq/nextcloud
+      - name: Install disposable Nextcloud and run PHPUnit
+        shell: bash
+        env:
+          GONQ_FETCH_PHP: '1'
+        run: |
+          # Select the runner's pinned PHP download even when the host has PHP.
+          export GONQ_PHP="$HOME/.cache/gonq-nextcloud/php/php"
+          log="$RUNNER_TEMP/nextcloud-phpunit.log"
+          if apps/nextcloud/scripts/run-tests.sh --testdox --log-junit "$RUNNER_TEMP/phpunit.xml" 2>&1 | tee "$log"; then
+            echo "Nextcloud PHPUnit passed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            if grep -Fxq '== running PHPUnit' "$log"; then
+              reason="PHPUnit failed"
+            else
+              reason="PHP or Nextcloud download or setup failed"
+            fi
+            echo "::error::$reason (exit $status)"
+            echo "$reason (exit $status)" >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+      - name: Read lifecycle results from the full suite
+        id: results
+        if: always()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "phpunit.xml"
+          if report.exists():
+              cases = [case for case in ET.parse(report).iter("testcase")
+                       if case.get("class", "").endswith("\\LifecycleTest")]
+              if not cases:
+                  raise SystemExit("LifecycleTest missing from PHPUnit report")
+              passed = all(case.find(tag) is None for case in cases
+                           for tag in ("failure", "error", "skipped"))
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print(f"lifecycle={'passed' if passed else 'failed'}", file=output)
+
+  lifecycle:
+    name: Nextcloud LifecycleTest
+    needs: phpunit
+    if: always() && needs.phpunit.outputs.lifecycle != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check LifecycleTest result
+        run: test "${{ needs.phpunit.outputs.lifecycle }}" = passed
