@@ -103,3 +103,6 @@ trusted locally verified archive. The manual build-nextcloud workflow also
 compares two builds and uploads the archive, checksum and source/run evidence
 for development. Jenkins owns dispatch. Publication requires NC-12 and
 separate NC-15 approval.
+
+Run the [installed browser acceptance gate](BROWSER-ACCEPTANCE.md) against the
+same archive with Nextcloud Text enabled.
