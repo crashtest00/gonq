@@ -19,7 +19,7 @@ export async function renderMobileApp({ splash = false }: { splash?: boolean } =
   const result = render(<App splashMs={splash ? 3_600_000 : 0} />);
   if (!splash) {
     const topBar = await screen.findByRole('banner');
-    within(topBar).getByRole('img', { name: 'Gonq', exact: true });
+    within(topBar).getByRole('img', { name: 'Gonq' });
   }
   return { ...result, user };
 }
